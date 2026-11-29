@@ -7,6 +7,20 @@ releases may contain breaking API changes.
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-11-29
+
+### Changed
+
+- A sized child with `FlexGrow` takes its share of a row or column's leftover space whether or not a sibling is
+  flex-sized. Before, it only grew beside a flex-sized sibling.
+
+### Fixed
+
+- `Scene::Reset()` and `~Scene` destroy widgets as `DestroyWidget` does: each gets `OnDestroy`, and `OnDisengage` /
+  `OnFocusLost` if it is engaged or focused. Destroy a scene before anything its widgets' callbacks use.
+- A grid makes no cell for a collapsed or anchored child.
+- Flex children don't overflow a row or column that also holds percent children or sized children with `FlexGrow`.
+
 ## [0.2.0] - 2026-11-28
 
 ### Added
@@ -147,5 +161,6 @@ releases may contain breaking API changes.
 - The string view override macro is now `RATUI_OVERRIDE_STRING_VIEW_IMPL` (was `RATUI_STRING_VIEW_IMPL`),
   matching the other override macros; the docs now name the real override macros.
 
+[0.2.1]: https://github.com/AsherFarag/RatUI/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/AsherFarag/RatUI/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/AsherFarag/RatUI/compare/v0.1.0...v0.1.1
