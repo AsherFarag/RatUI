@@ -29,6 +29,12 @@
             printErr: console.error
         };
         window.onerror = function() { Module.fail( "Something went wrong, see the browser console." ); };
+
+        // SDL cancels mousedown, which stops the browser focusing the canvas on a click. Safari then
+        // never gives the page keyboard focus, so key events (and keyboard navigation) never arrive.
+        // Focus it by hand on every press, and once at startup so keys work before the first click.
+        Module.canvas.addEventListener( "pointerdown", function() { Module.canvas.focus(); } );
+        Module.postRun = [ function() { window.focus(); Module.canvas.focus(); } ];
     </script>
     {{{ SCRIPT }}}
 </body>
