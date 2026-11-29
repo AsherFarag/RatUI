@@ -1166,3 +1166,56 @@ TEST_CASE( "SizeConstraints hold for flex and percent children of an overlay and
 
     REQUIRE( percent.Layout.ParentRect.Size[0].ToFloat() == Catch::Approx( 80.f ) );
 }
+
+TEST_CASE( "A grid makes no cell for a collapsed or anchored child", "[layout-engine][grid]" )
+{
+    LayoutFixture fx;
+    LayoutNode parent, c0, hidden, anchored, c1;
+    for ( LayoutNode* c : { &c0, &hidden, &anchored, &c1 } )
+    {
+        parent.PushBackChild( *c );
+        c->FixedWidth( 20_u ).FixedHeight( 10_u );
+    }
+    hidden.Visibility( EVisibility::Collapsed );
+    anchored.PositionMode( EPositioning::Anchored );
+    parent.LayoutType( ELayoutType::Grid ).GridColumns( 2 ).GridRows( 0 ).Spacing( 5_u );
+
+    RunLayout( parent, Vec2<Unit>{ 400_u, 400_u }, fx );
+
+    // Two cells in one row, with no empty second row under it.
+    REQUIRE_VEC2( parent.Layout.DesiredSize, 45.f, 10.f );
+    REQUIRE_RECT( c1.Layout.SceneRect, 25.f, 0.f, 20.f, 10.f );
+}
+
+TEST_CASE( "A percent child's space is taken before flex children divide the remainder", "[layout-engine][flex]" )
+{
+    LayoutFixture fx;
+    LayoutNode parent, percent, flex;
+    parent.PushBackChild( percent );
+    parent.PushBackChild( flex );
+    parent.LayoutType( ELayoutType::Horizontal ).FixedWidth( 400_u ).FixedHeight( 50_u );
+    percent.PercentWidth( 0.25f ).FixedHeight( 50_u );
+    flex.FlexWidth().FixedHeight( 50_u );
+
+    RunLayout( parent, Vec2<Unit>{ 400_u, 50_u }, fx );
+
+    REQUIRE_RECT( percent.Layout.SceneRect, 0.f, 0.f, 100.f, 50.f );
+    REQUIRE_RECT( flex.Layout.SceneRect, 100.f, 0.f, 300.f, 50.f );
+}
+
+TEST_CASE( "A sized child with FlexGrow shares the leftover with the flex children", "[layout-engine][flex]" )
+{
+    LayoutFixture fx;
+    LayoutNode parent, fixed, flex;
+    parent.PushBackChild( fixed );
+    parent.PushBackChild( flex );
+    parent.LayoutType( ELayoutType::Horizontal ).FixedWidth( 300_u ).FixedHeight( 50_u );
+    fixed.FixedWidth( 100_u ).FixedHeight( 50_u ).FlexGrow( 1.f );
+    flex.FlexWidth().FixedHeight( 50_u );
+
+    RunLayout( parent, Vec2<Unit>{ 300_u, 50_u }, fx );
+
+    // 200 left over, halved: the fixed child grows by 100, the flex child is 100.
+    REQUIRE_RECT( fixed.Layout.SceneRect, 0.f, 0.f, 200.f, 50.f );
+    REQUIRE_RECT( flex.Layout.SceneRect, 200.f, 0.f, 100.f, 50.f );
+}

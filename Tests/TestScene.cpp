@@ -1470,3 +1470,30 @@ TEST_CASE( "Input: IsKeyboardButton is true for keys only", "[Scene]" )
     REQUIRE_FALSE( IsKeyboardButton( EButtonID::MouseLeft ) );
     REQUIRE_FALSE( IsKeyboardButton( EButtonID::GamepadA ) );
 }
+
+namespace
+{
+    struct DestroyProbe : PanelWidget
+    {
+        int* Destroyed{ nullptr };
+        void OnDestroy() override { ++*Destroyed; }
+    };
+}
+
+TEST_CASE( "Scene: Reset and the destructor give every widget its OnDestroy", "[Scene]" )
+{
+    int destroyed = 0;
+    {
+        RatUI::Scene  scene;
+        DestroyProbe* root = scene.CreateRootWidget<DestroyProbe>();
+        root->Destroyed    = &destroyed;
+        scene.CreateWidget<DestroyProbe>( root->GetLayoutID() )->Destroyed = &destroyed;
+
+        scene.Reset();
+        REQUIRE( destroyed == 2 );
+        REQUIRE( scene.GetWidget( scene.RootWidget ) == nullptr );
+
+        scene.CreateRootWidget<DestroyProbe>()->Destroyed = &destroyed;
+    }
+    REQUIRE( destroyed == 3 );
+}
