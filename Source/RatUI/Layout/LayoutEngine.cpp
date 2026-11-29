@@ -219,6 +219,7 @@ namespace
             // space rather than the container's full inner size.
             Unit totalFixed = 0_u;
             Unit flexMarginSpace = 0_u;
+            f32  totalPercent = 0.f;
             f32  totalGrow = 0.f;
 
             ScopedMark        flexMark( a_Ctx.Allocator );
@@ -254,15 +255,23 @@ namespace
 
                 MeasureChild( a_Node, child, childAvailSize, a_Ctx );
 
-                if ( !isPercentMain )
-                    totalFixed += ( isHz ? child.Layout.DesiredSize[0] : child.Layout.DesiredSize[1] ) + marginMain;
+                // A percent child's size waits for the container's; its margin doesn't.
+                totalFixed += marginMain;
+                if ( isPercentMain )
+                    totalPercent += isHz ? child.Style.PercentWidth : child.Style.PercentHeight;
+                else
+                    totalFixed += isHz ? child.Layout.DesiredSize[0] : child.Layout.DesiredSize[1];
+
+                // A sized child with FlexGrow takes a share of the leftover as well.
+                if ( child.Style.FlexGrow > 0.f )
+                    totalGrow += child.Style.FlexGrow;
 
                 accumulateChild( child );
             } );
 
-            const Unit availableMain = ( isHz ? childAvailSize[0] : childAvailSize[1] )
-                - s.Spacing * static_cast<f32>( numFlow > 0 ? numFlow - 1 : 0 );
-            const Unit leftover = std::max( 0_u, availableMain - totalFixed - flexMarginSpace );
+            const Unit innerMain     = isHz ? childAvailSize[0] : childAvailSize[1];
+            const Unit availableMain = innerMain - s.Spacing * static_cast<f32>( numFlow > 0 ? numFlow - 1 : 0 );
+            const Unit leftover      = std::max( 0_u, availableMain - totalFixed - flexMarginSpace - innerMain * totalPercent );
 
             // Pass 2: 
             // Measure flex-main children with their true distributed share.
@@ -285,7 +294,8 @@ namespace
 			// Cache the totals for ArrangeLinear to use.
             a_Node.Layout.CachedLinear = { 
                 .TotalFixed = totalFixed, 
-                .FlexMarginSpace = flexMarginSpace, 
+                .FlexMarginSpace = flexMarginSpace,
+                .TotalPercent = totalPercent, 
                 .TotalGrow = totalGrow, 
                 .NumFlow = numFlow 
             };
@@ -343,7 +353,7 @@ namespace
             // Grid: sum per-track maximums to get the grid's intrinsic size.
             if ( s.LayoutType == ELayoutType::Grid && gridChildCount > 0 )
             {
-                const GridDimensions dims = ResolveGridDimensions( s, static_cast<u32>( Size( gridChildSizes ) ) );
+                const GridDimensions dims = ResolveGridDimensions( s, gridChildCount );
 
                 ScopedMark trackMark( a_Ctx.Allocator );
                 Span<Unit> colWidths = a_Ctx.Allocator.Allocate<Unit>( dims.Columns );
@@ -534,10 +544,9 @@ namespace
         const bool             isHz = s.LayoutType == ELayoutType::Horizontal;
 		const LinearAggregate& cached = a_Node.Layout.CachedLinear;
 
-        const Unit available = ( isHz ? a_Inner.Size[0] : a_Inner.Size[1] )
-            - s.Spacing * static_cast<f32>( cached.NumFlow > 0 ? cached.NumFlow - 1 : 0 );
-
-        const Unit leftover = std::max( 0_u, available - cached.TotalFixed - cached.FlexMarginSpace );
+        const Unit innerMain = isHz ? a_Inner.Size[0] : a_Inner.Size[1];
+        const Unit available = innerMain - s.Spacing * static_cast<f32>( cached.NumFlow > 0 ? cached.NumFlow - 1 : 0 );
+        const Unit leftover  = std::max( 0_u, available - cached.TotalFixed - cached.FlexMarginSpace - innerMain * cached.TotalPercent );
         Unit cursor = isHz ? a_Inner.Origin[0] : a_Inner.Origin[1];
 
         // ---- Second pass: place each child ----
@@ -642,7 +651,7 @@ namespace
 		if ( flowCount == 0 )
             return reflowed;
 
-        const GridDimensions dims = ResolveGridDimensions( s, static_cast<u32>( Size( flowChildren ) ) );
+        const GridDimensions dims = ResolveGridDimensions( s, flowCount );
 
         // ---- Compute per-child arranged sizes ----
 

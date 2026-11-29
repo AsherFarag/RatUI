@@ -186,7 +186,7 @@ With `FetchContent`:
 include(FetchContent)
 FetchContent_Declare(RatUI
     GIT_REPOSITORY https://github.com/AsherFarag/RatUI.git
-    GIT_TAG        v0.2.0)
+    GIT_TAG        v0.2.1)
 set(RATUI_BACKEND_OPENGL ON)
 set(RATUI_FETCH_DEPENDENCIES ON)
 FetchContent_MakeAvailable(RatUI)

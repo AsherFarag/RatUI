@@ -1189,6 +1189,9 @@ namespace RatUI
 
     void Scene::Reset()
     {
+        // Destroyed like any other widget, so each gets its OnDestroy.
+        m_Layouts.ForEach( [&]( LayoutNode& a_Node ) { if ( !a_Node.Parent() ) DestroyWidgetImmediately( a_Node ); } );
+
         m_Layouts.Clear();
         RootWidget = c_InvalidNodeID;
         Input.Reset();

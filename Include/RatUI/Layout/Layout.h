@@ -343,6 +343,7 @@ namespace RatUI
     {
         Unit TotalFixed{ 0_u };
         Unit FlexMarginSpace{ 0_u };
+        f32  TotalPercent{ 0.f }; ///< The percent children's fractions of the main axis, summed.
         f32  TotalGrow{ 0.f };
         u32  NumFlow{ 0 };
     };

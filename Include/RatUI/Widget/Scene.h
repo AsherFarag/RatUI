@@ -31,7 +31,7 @@ namespace RatUI
     {
     public:
         Scene() = default;
-        ~Scene() = default;
+        ~Scene() { Reset(); }
         Scene( const Scene& ) = delete;
         Scene& operator=( const Scene& ) = delete;
         Scene( Scene&& ) = delete; // Widgets point back at their scene.
@@ -272,7 +272,7 @@ namespace RatUI
         template<std::invocable<const IWidget&> Func>
         void ForEachChildWidget( NodeID a_NodeID, Func&& a_Func ) const;
 
-        /** @brief Clears the scene */
+        /** @brief Destroys every widget (each gets its OnDestroy) and clears the input state. */
         void Reset();
 
     protected:
