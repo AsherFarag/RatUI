@@ -7,6 +7,22 @@ releases may contain breaking API changes.
 
 ## [Unreleased]
 
+### Added
+
+- `ScratchArena` and `ScopedMark` (`Core/Memory.h`): scratch memory that grows when it runs out.
+
+### Changed
+
+- **Breaking:** layout scratch memory grows on demand. `Scene::SetLayoutScratchSize` and `BumpAllocator` are removed, and
+  `LayoutContext::Allocator` is a `ScratchArena&`.
+- **Breaking:** `LinearAggregate` and `LayoutResult::CachedLinear` are removed.
+- CMake collects the library's sources itself.
+
+### Fixed
+
+- A percent child's `SizeConstraints` count when a row or column shares out its leftover space.
+- A widget callback that creates a widget during `Scene::Reset()` no longer breaks the reset.
+
 ## [0.2.1] - 2026-11-29
 
 ### Changed

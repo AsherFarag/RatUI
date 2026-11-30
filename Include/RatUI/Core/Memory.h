@@ -1,7 +1,8 @@
 #pragma once
+#include <type_traits>
 
 /**
- * @file Memory.inl
+ * @file Memory.h
  * @brief This file contains memory management utilities for RatUI, including smart pointer definitions and helper functions.
  * It is included by Core.h and should not be included directly by user code.
  */
@@ -66,5 +67,78 @@ namespace RatUI
     // TODO
     template<typename T>
     using Weak = std::weak_ptr<T>;
+
+    /**
+     * @brief Scratch memory for short-lived arrays, e.g. during one layout. Allocations are freed together, by rolling
+     * back to a Mark or by Reset. It grows when it runs out and keeps what it grew to.
+     */
+    class ScratchArena
+    {
+    public:
+        /** @brief A point to roll back to. */
+        struct Mark
+        {
+            u32 Block{ 0 };
+            u32 Offset{ 0 };
+        };
+
+        ScratchArena() = default;
+        ScratchArena( const ScratchArena& ) = delete;
+        ScratchArena& operator=( const ScratchArena& ) = delete;
+
+        /** @brief An array that stays where it is, whatever is allocated after it, until it is rolled back past or Reset. */
+        template<typename T>
+            requires ( std::is_trivially_destructible_v<T> )
+        Span<T> Allocate( u32 a_Count )
+        {
+            RATUI_ASSERT( a_Count <= Limits<u32>::max() / sizeof( T ), "Too many elements for one allocation." );
+            Span<byte> mem = Allocate( static_cast<u32>( sizeof( T ) ) * a_Count, alignof( T ) );
+            return Span<T>( reinterpret_cast<T*>( Data( mem ) ), a_Count );
+        }
+
+        RATUI_NODISCARD Mark GetMark() const noexcept { return m_Top; }
+
+        /** @brief Frees everything allocated since a_Mark. */
+        void Rollback( Mark a_Mark ) noexcept
+        {
+            RATUI_ASSERT( a_Mark.Block < m_Top.Block || ( a_Mark.Block == m_Top.Block && a_Mark.Offset <= m_Top.Offset ),
+                          "Rollback to a mark past the top, or from before a Reset." );
+            m_Top = a_Mark;
+        }
+
+        /** @brief Frees everything. What had grown over several blocks becomes one block of their size. */
+        void Reset();
+
+        /** @brief The bytes it holds, used or not. */
+        RATUI_NODISCARD u32 Capacity() const;
+
+    private:
+        Span<byte> Allocate( u32 a_Size, u32 a_Alignment );
+
+        struct Block
+        {
+            Unique<byte[]> Data; // Never moves, so what it handed out stays valid.
+            u32            Size{ 0 };
+        };
+
+        Array<Block> m_Blocks;
+        Mark         m_Top{}; // Where the next allocation starts.
+    };
+
+    /** @brief Rolls a ScratchArena back to where it was when this was made. */
+    struct ScopedMark
+    {
+        ScratchArena&      Scratch;
+        ScratchArena::Mark Saved;
+
+        explicit ScopedMark( ScratchArena& a_Scratch )
+            : Scratch( a_Scratch ), Saved( a_Scratch.GetMark() )
+        {}
+
+        ~ScopedMark() { Scratch.Rollback( Saved ); }
+
+        ScopedMark( const ScopedMark& ) = delete;
+        ScopedMark& operator=( const ScopedMark& ) = delete;
+    };
 
 } // namespace RatUI

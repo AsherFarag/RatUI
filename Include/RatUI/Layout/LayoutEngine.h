@@ -3,68 +3,6 @@
 
 namespace RatUI
 {
-    struct BumpAllocator
-    {
-        byte* Buffer;
-		u32   Capacity;
-        u32   Offset;
-
-        explicit BumpAllocator( byte* a_Buffer, u32 a_Capacity ) noexcept
-			: Buffer( a_Buffer ), Capacity( a_Capacity ), Offset( 0 )
-		{}
-
-		BumpAllocator( const BumpAllocator& ) = delete;
-		BumpAllocator& operator=( const BumpAllocator& ) = delete;
-
-        Span<byte> Allocate( u32 a_Size, u32 a_Alignment = 1 )
-        {
-			RATUI_ASSERT( a_Alignment > 0 && ( a_Alignment & ( a_Alignment - 1 ) ) == 0, 
-                          "Alignment must be a power of two." );
-
-			RATUI_USER_ASSERT( Offset + a_Size <= Capacity,
-                               "Layout ran out of scratch memory: raise it with Scene::SetLayoutScratchSize." );
-
-			u32 alignedOffset = ( Offset + ( a_Alignment - 1 ) ) & ~( a_Alignment - 1 );
-			Offset = alignedOffset + a_Size;
-			return Span<byte>( Buffer + alignedOffset, a_Size );
-        }
-
-		template<typename T> 
-            requires ( std::is_trivially_destructible_v<T> )
-        Span<T> Allocate( u32 a_Count )
-        {
-			Span<byte> mem = Allocate( sizeof( T ) * a_Count, alignof( T ) );
-            return Span<T>( reinterpret_cast<T*>( Data( mem ) ), a_Count );
-        }
-
-		u32 Mark() const noexcept
-        { 
-            return Offset;
-        }
-
-		void Rollback( u32 a_Mark ) noexcept
-        { 
-			RATUI_USER_ASSERT( a_Mark <= Offset, 
-                               "Rollback mark is out of bounds." );
-            Offset = a_Mark; 
-        }
-    };
-
-    struct ScopedMark
-    {
-        BumpAllocator& Allocator;
-        u32            SavedOffset;
-
-        explicit ScopedMark( BumpAllocator& a_Allocator ) 
-            : Allocator( a_Allocator ), SavedOffset( a_Allocator.Mark() ) 
-        {}
-
-        ~ScopedMark() { Allocator.Rollback( SavedOffset ); }
-
-        ScopedMark( const ScopedMark& ) = delete;
-        ScopedMark& operator=( const ScopedMark& ) = delete;
-    };
-
     /** @brief A node whose size or content size layout changed, with what they were before. */
     struct GeometryChange
     {
@@ -75,7 +13,7 @@ namespace RatUI
 
     struct LayoutContext
     {
-		BumpAllocator& Allocator;
+		ScratchArena&  Allocator;
 		Edges          RemainingSafeArea{}; ///< The safe area (Scene::SetSafeArea) not yet cleared by an ancestor of the node being measured.
 
         /** @brief Receives the nodes with LayoutNode::NotifyGeometry that arrange changed. A node arranged twice is listed twice. */

@@ -31,6 +31,7 @@ namespace RatUI
     {
     public:
         Scene() = default;
+        /** @brief Destroys every widget as Reset does, so their callbacks run here: destroy the scene before anything they use. */
         ~Scene() { Reset(); }
         Scene( const Scene& ) = delete;
         Scene& operator=( const Scene& ) = delete;
@@ -70,9 +71,6 @@ namespace RatUI
             const LayoutNode* root = m_Layouts.Get( RootWidget );
             return root && ( root->Layout.IsDirty || root->Layout.IsDescendantDirty );
         }
-
-        /** @brief Sets how much scratch memory layout may use per UpdateLayout (default 1 MiB). Raise it for very large scenes. */
-        void SetLayoutScratchSize( u32 a_Bytes ) { m_LayoutScratchSize = a_Bytes; }
 
         /**
          * @brief Sets the insets from the scene's edges that content should avoid, such as a phone's notch,
@@ -272,7 +270,7 @@ namespace RatUI
         template<std::invocable<const IWidget&> Func>
         void ForEachChildWidget( NodeID a_NodeID, Func&& a_Func ) const;
 
-        /** @brief Destroys every widget (each gets its OnDestroy) and clears the input state. */
+        /** @brief Destroys every widget as DestroyWidget does (OnDestroy, and OnDisengage / OnFocusLost if engaged or focused) and clears the input state. */
         void Reset();
 
     protected:
@@ -283,8 +281,7 @@ namespace RatUI
         NodePool           m_Layouts{};      ///< Pool of layout nodes representing the hierarchical structure and layout information of widgets in the scene.
         Array<NodeID>      m_ToDestroy;
         u64                m_LayoutCount{ 0 };   ///< Layouts run so far.
-        Array<byte>        m_LayoutScratch;  ///< Scratch memory for one UpdateLayout.
-        u32                m_LayoutScratchSize{ 1024 * 1024 };
+        ScratchArena       m_LayoutScratch;  ///< Scratch memory for one UpdateLayout.
 		f64                m_ClockSeconds{ 0.0 };
         Edges              m_SafeArea{};
         Vec2<Unit>         m_LaidOutSize{ Unit{ -1.f }, Unit{ -1.f } }; ///< What the last layout ran with, to skip one that would change nothing. Negative: none yet.

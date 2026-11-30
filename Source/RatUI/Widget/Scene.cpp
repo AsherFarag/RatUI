@@ -65,13 +65,10 @@ namespace RatUI
         while ( passes < c_MaxLayoutPasses && NeedsLayout() )
         {
             ++m_LayoutCount;
-            if ( Size( m_LayoutScratch ) != m_LayoutScratchSize )
-                Resize( m_LayoutScratch, m_LayoutScratchSize );
-
-            BumpAllocator         allocator{ Data( m_LayoutScratch ), m_LayoutScratchSize };
+            m_LayoutScratch.Reset();
             const Rect<Unit>      rootRect{ Vec2<Unit>{ 0_u, 0_u }, a_AvailableSize };
             Array<GeometryChange> changes;
-            LayoutContext         layoutCtx{ allocator, m_SafeArea, &changes };
+            LayoutContext         layoutCtx{ m_LayoutScratch, m_SafeArea, &changes };
 
             bool settled = false;
             for ( ; passes < c_MaxLayoutPasses && !settled; ++passes )
@@ -1189,8 +1186,20 @@ namespace RatUI
 
     void Scene::Reset()
     {
-        // Destroyed like any other widget, so each gets its OnDestroy.
-        m_Layouts.ForEach( [&]( LayoutNode& a_Node ) { if ( !a_Node.Parent() ) DestroyWidgetImmediately( a_Node ); } );
+        // Destroyed like any other widget, so each gets its OnDestroy. Repeated, as an OnDestroy may create a widget
+        // in a slot already passed.
+        for ( bool destroyed = true; destroyed; )
+        {
+            destroyed = false;
+            m_Layouts.ForEach( [&]( LayoutNode& a_Node )
+            {
+                if ( !a_Node.Parent() )
+                {
+                    DestroyWidgetImmediately( a_Node );
+                    destroyed = true;
+                }
+            } );
+        }
 
         m_Layouts.Clear();
         RootWidget = c_InvalidNodeID;

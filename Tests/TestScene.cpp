@@ -1450,19 +1450,6 @@ TEST_CASE( "Scene: IsOver is true for the widget under a position and the widget
     REQUIRE_FALSE( f.Scene.IsOver( f.First->GetLayoutID(), f.c_Outside ) );
 }
 
-TEST_CASE( "Scene: layout runs in the scratch size it is given", "[Scene]" )
-{
-    RatUI::Scene scene;
-    scene.SetLayoutScratchSize( 64 * 1024 );
-    PanelWidget* root  = scene.CreateRootWidget<PanelWidget>();
-    PanelWidget* child = scene.CreateWidget<PanelWidget>( root->GetLayoutID() );
-    child->GetLayout().FixedWidth( 100_u ).FixedHeight( 50_u );
-    scene.UpdateLayout( { 400_u, 300_u } );
-
-    REQUIRE( child->GetLayout().Layout.SceneRect.Size[0].ToFloat() == 100.f );
-    REQUIRE( child->GetLayout().Layout.SceneRect.Size[1].ToFloat() == 50.f );
-}
-
 TEST_CASE( "Input: IsKeyboardButton is true for keys only", "[Scene]" )
 {
     REQUIRE( IsKeyboardButton( EButtonID::KeyA ) );
@@ -1471,29 +1458,40 @@ TEST_CASE( "Input: IsKeyboardButton is true for keys only", "[Scene]" )
     REQUIRE_FALSE( IsKeyboardButton( EButtonID::GamepadA ) );
 }
 
+TEST_CASE( "Scene: Reset and the destructor give every widget its OnDestroy", "[Scene]" )
+{
+    ProbeCounts counts;
+    {
+        RatUI::Scene scene;
+        ProbeWidget* root = scene.CreateRootWidget<ProbeWidget>( counts );
+        scene.CreateWidget<ProbeWidget>( root->GetLayoutID(), counts );
+
+        scene.Reset();
+        REQUIRE( counts.Destroyed == 2 );
+        REQUIRE( scene.GetWidget( scene.RootWidget ) == nullptr );
+
+        scene.CreateRootWidget<ProbeWidget>( counts );
+    }
+    REQUIRE( counts.Destroyed == 3 );
+}
+
 namespace
 {
-    struct DestroyProbe : PanelWidget
+    struct SpawnOnDestroy : PanelWidget
     {
-        int* Destroyed{ nullptr };
-        void OnDestroy() override { ++*Destroyed; }
+        ProbeCounts* Counts{ nullptr };
+        void OnDestroy() override { GetScene().CreateRootWidget<ProbeWidget>( *Counts ); }
     };
 }
 
-TEST_CASE( "Scene: Reset and the destructor give every widget its OnDestroy", "[Scene]" )
+TEST_CASE( "Scene: a widget an OnDestroy creates during Reset gets its OnDestroy too", "[Scene]" )
 {
-    int destroyed = 0;
-    {
-        RatUI::Scene  scene;
-        DestroyProbe* root = scene.CreateRootWidget<DestroyProbe>();
-        root->Destroyed    = &destroyed;
-        scene.CreateWidget<DestroyProbe>( root->GetLayoutID() )->Destroyed = &destroyed;
+    ProbeCounts  counts;
+    RatUI::Scene scene;
+    // Slot 0 is freed first, so the widget SpawnOnDestroy creates reuses a slot Reset has already passed.
+    scene.CreateWidget<PanelWidget>( c_InvalidNodeID );
+    scene.CreateRootWidget<SpawnOnDestroy>()->Counts = &counts;
 
-        scene.Reset();
-        REQUIRE( destroyed == 2 );
-        REQUIRE( scene.GetWidget( scene.RootWidget ) == nullptr );
-
-        scene.CreateRootWidget<DestroyProbe>()->Destroyed = &destroyed;
-    }
-    REQUIRE( destroyed == 3 );
+    scene.Reset();
+    REQUIRE( counts.Destroyed == 1 );
 }

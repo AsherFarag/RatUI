@@ -8,26 +8,16 @@
 
 #include "TestCommon.h"
 #include <RatUI/Layout/LayoutEngine.h>
-#include <vector>
 #include <cmath>
 
 /**
  * @brief Owns the scratch memory and LayoutContext needed to call MeasureLayoutNode/ArrangeLayoutNode.
- * Construct one per TEST_CASE; the buffer is generously sized for the small trees these tests build.
+ * Construct one per TEST_CASE.
  */
 struct LayoutFixture
 {
-    static constexpr u32 c_BufferSize = 64 * 1024;
-
-    std::vector<byte> Buffer;
-    BumpAllocator   Allocator;
-    LayoutContext   Ctx;
-
-    LayoutFixture()
-        : Buffer( c_BufferSize )
-        , Allocator( Buffer.data(), static_cast<u32>( Buffer.size() ) )
-        , Ctx{ Allocator }
-    {}
+    ScratchArena  Scratch;
+    LayoutContext Ctx{ Scratch };
 };
 
 /**

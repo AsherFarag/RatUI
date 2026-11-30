@@ -11,6 +11,7 @@
 
 #include "TestLayoutCommon.h"
 #include <RatUI/Widget/IWidget.h>
+#include <vector>
 
 // =============================================================================
 // Sizing modes
@@ -1203,6 +1204,38 @@ TEST_CASE( "A percent child's space is taken before flex children divide the rem
     REQUIRE_RECT( flex.Layout.SceneRect, 100.f, 0.f, 300.f, 50.f );
 }
 
+TEST_CASE( "A percent child held to its Max leaves the rest to the flex children", "[layout-engine][flex]" )
+{
+    LayoutFixture fx;
+    LayoutNode parent, percent, flex;
+    parent.PushBackChild( percent );
+    parent.PushBackChild( flex );
+    parent.LayoutType( ELayoutType::Horizontal ).FixedWidth( 400_u ).FixedHeight( 50_u );
+    percent.PercentWidth( 0.5f ).FixedHeight( 50_u ).SizeConstraints( Constraints::AtMost( Vec2<Unit>{ 100_u, 50_u } ) );
+    flex.FlexWidth().FixedHeight( 50_u );
+
+    RunLayout( parent, Vec2<Unit>{ 400_u, 50_u }, fx );
+
+    REQUIRE_RECT( percent.Layout.SceneRect, 0.f, 0.f, 100.f, 50.f );
+    REQUIRE_RECT( flex.Layout.SceneRect, 100.f, 0.f, 300.f, 50.f );
+}
+
+TEST_CASE( "A sized child with FlexGrow takes the leftover when no sibling is flex", "[layout-engine][flex]" )
+{
+    LayoutFixture fx;
+    LayoutNode parent, growing, fixed;
+    parent.PushBackChild( growing );
+    parent.PushBackChild( fixed );
+    parent.LayoutType( ELayoutType::Horizontal ).FixedWidth( 400_u ).FixedHeight( 50_u );
+    growing.FixedWidth( 100_u ).FixedHeight( 50_u ).FlexGrow( 1.f );
+    fixed.FixedWidth( 100_u ).FixedHeight( 50_u );
+
+    RunLayout( parent, Vec2<Unit>{ 400_u, 50_u }, fx );
+
+    REQUIRE_RECT( growing.Layout.SceneRect, 0.f, 0.f, 300.f, 50.f );
+    REQUIRE_RECT( fixed.Layout.SceneRect, 300.f, 0.f, 100.f, 50.f );
+}
+
 TEST_CASE( "A sized child with FlexGrow shares the leftover with the flex children", "[layout-engine][flex]" )
 {
     LayoutFixture fx;
@@ -1218,4 +1251,68 @@ TEST_CASE( "A sized child with FlexGrow shares the leftover with the flex childr
     // 200 left over, halved: the fixed child grows by 100, the flex child is 100.
     REQUIRE_RECT( fixed.Layout.SceneRect, 0.f, 0.f, 200.f, 50.f );
     REQUIRE_RECT( flex.Layout.SceneRect, 200.f, 0.f, 100.f, 50.f );
+}
+
+// =============================================================================
+// Scratch memory
+// =============================================================================
+
+TEST_CASE( "ScratchArena grows without moving what it already handed out", "[layout-engine][scratch]" )
+{
+    ScratchArena scratch;
+    Span<u32>     first = scratch.Allocate<u32>( 100 );
+    for ( u32 i = 0; i < 100; ++i )
+        first[i] = i;
+
+    const u32 before = scratch.Capacity();
+    Span<u64> second = scratch.Allocate<u64>( 10000 ); // More than the first block holds.
+    for ( u64& value : second )
+        value = ~0ull;
+
+    REQUIRE( scratch.Capacity() > before );
+    REQUIRE( reinterpret_cast<uptr>( second.data() ) % alignof( u64 ) == 0 );
+    for ( u32 i = 0; i < 100; ++i )
+        REQUIRE( first[i] == i );
+}
+
+TEST_CASE( "ScratchArena reuses what is rolled back, and Reset keeps what it grew to", "[layout-engine][scratch]" )
+{
+    ScratchArena scratch;
+    scratch.Allocate<u32>( 100 );
+
+    u32* reused = nullptr;
+    {
+        ScopedMark mark( scratch );
+        reused = scratch.Allocate<u32>( 10 ).data();
+        scratch.Allocate<u64>( 10000 ); // Into a second block; the mark goes back to the first.
+    }
+    REQUIRE( scratch.Allocate<u32>( 10 ).data() == reused );
+
+    const u32 grown = scratch.Capacity();
+    scratch.Reset();
+    REQUIRE( scratch.Capacity() == grown );
+
+    // Now one block, so what took two fits without growing.
+    scratch.Allocate<u32>( 100 );
+    scratch.Allocate<u64>( 10000 );
+    REQUIRE( scratch.Capacity() == grown );
+}
+
+TEST_CASE( "A row with more children than the scratch starts with lays out", "[layout-engine][scratch]" )
+{
+    constexpr u32 c_Count = 2000;
+
+    LayoutFixture           fx;
+    LayoutNode              parent;
+    std::vector<LayoutNode> children( c_Count );
+    for ( LayoutNode& child : children )
+    {
+        parent.PushBackChild( child );
+        child.FlexWidth().FixedHeight( 10_u );
+    }
+    parent.LayoutType( ELayoutType::Horizontal ).FixedWidth( 4000_u ).FixedHeight( 10_u );
+
+    RunLayout( parent, Vec2<Unit>{ 4000_u, 10_u }, fx );
+
+    REQUIRE_RECT( children.back().Layout.SceneRect, 3998.f, 0.f, 2.f, 10.f );
 }

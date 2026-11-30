@@ -72,6 +72,7 @@ struct ProbeCounts
     int GeometryChanges{ 0 };
     int FocusLost{ 0 };
     int Disengaged{ 0 };
+    int Destroyed{ 0 };
 };
 
 struct ProbeWidget : IWidget
@@ -95,4 +96,5 @@ struct ProbeWidget : IWidget
 
     void OnFocusLost( const FocusEvent& ) override { ++Counts.FocusLost; }
     void OnDisengage() override { ++Counts.Disengaged; }
+    void OnDestroy() override { ++Counts.Destroyed; }
 };

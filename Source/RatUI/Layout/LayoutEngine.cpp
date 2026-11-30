@@ -103,6 +103,42 @@ namespace
     // Visibility
     // =========================================================================
 
+    /** @brief The weight a child takes of a linear layout's leftover space: its FlexGrow, or 1 for a flex child without one. */
+    static f32 GrowWeight( const LayoutNode& a_Child, bool a_IsFlexMain )
+    {
+        return a_Child.Style.FlexGrow > 0.f ? a_Child.Style.FlexGrow : ( a_IsFlexMain ? 1.f : 0.f );
+    }
+
+    /** @brief What the growing children of a linear layout share. */
+    struct LinearShare
+    {
+        Unit Leftover{ 0_u }; ///< The main-axis space its sized children, margins and spacing leave.
+        f32  TotalGrow{ 0.f }; ///< The growing children's weights, summed.
+    };
+
+    /** @brief The share for a container of a_InnerSize. The sized children must be measured: measure and arrange both ask. */
+    static LinearShare ResolveLinearShare( LayoutNode& a_Node, Vec2<Unit> a_InnerSize )
+    {
+        const u32   main = a_Node.Style.LayoutType == ELayoutType::Horizontal ? 0 : 1;
+        LinearShare share{ .Leftover = a_InnerSize[main] + a_Node.Style.Spacing };
+
+        a_Node.ForEachChild( [&]( const LayoutNode& child )
+        {
+            if ( !Visibility::AffectsLayout( child.Layout.Visibility ) || child.Style.PositionMode == EPositioning::Anchored )
+                return;
+
+            const bool isFlexMain = ( main == 0 ? child.Style.WidthMode : child.Style.HeightMode ) == ESizing::Flex;
+
+            share.TotalGrow += GrowWeight( child, isFlexMain );
+            share.Leftover  -= a_Node.Style.Spacing + ( main == 0 ? child.Style.Margin.Horizontal() : child.Style.Margin.Vertical() );
+            if ( !isFlexMain )
+                share.Leftover -= ResolveChildArrangeSize( child, a_InnerSize )[main];
+        } );
+
+        share.Leftover = std::max( 0_u, share.Leftover );
+        return share;
+    }
+
     static EVisibility ResolveNodeVisibility( LayoutNode& a_Node )
     {
         a_Node.ResolveVisibility();
@@ -217,11 +253,6 @@ namespace
             // accumulate totals for flex-main children, mirrors ArrangeLinear's first
             // pass, so flex-main children are measured against their true share of
             // space rather than the container's full inner size.
-            Unit totalFixed = 0_u;
-            Unit flexMarginSpace = 0_u;
-            f32  totalPercent = 0.f;
-            f32  totalGrow = 0.f;
-
             ScopedMark        flexMark( a_Ctx.Allocator );
             Span<LayoutNode*> flexMainChildren = a_Ctx.Allocator.Allocate<LayoutNode*>( a_Node.ChildCount() );
             u32               flexMainCount = 0;
@@ -239,48 +270,25 @@ namespace
 
                 numFlow++;
 
-                const bool isFlexMain    = isHz ? ( child.Style.WidthMode == ESizing::Flex ) : ( child.Style.HeightMode == ESizing::Flex );
-                const bool isPercentMain = isHz ? ( child.Style.WidthMode == ESizing::Percent ) : ( child.Style.HeightMode == ESizing::Percent );
-                const Unit marginMain    = isHz ? child.Style.Margin.Horizontal() : child.Style.Margin.Vertical();
-
-                if ( isFlexMain )
+                if ( ( isHz ? child.Style.WidthMode : child.Style.HeightMode ) == ESizing::Flex )
                 {
-					flexMainChildren[flexMainCount++] = &child;
-                    if ( !isPercentMain ) 
-                        flexMarginSpace += marginMain;
-
-                    totalGrow += child.Style.FlexGrow > 0.f ? child.Style.FlexGrow : 1.f;
+                    flexMainChildren[flexMainCount++] = &child;
                     return; // measured in pass 2, once its share of space is known
                 }
 
                 MeasureChild( a_Node, child, childAvailSize, a_Ctx );
-
-                // A percent child's size waits for the container's; its margin doesn't.
-                totalFixed += marginMain;
-                if ( isPercentMain )
-                    totalPercent += isHz ? child.Style.PercentWidth : child.Style.PercentHeight;
-                else
-                    totalFixed += isHz ? child.Layout.DesiredSize[0] : child.Layout.DesiredSize[1];
-
-                // A sized child with FlexGrow takes a share of the leftover as well.
-                if ( child.Style.FlexGrow > 0.f )
-                    totalGrow += child.Style.FlexGrow;
-
                 accumulateChild( child );
             } );
 
-            const Unit innerMain     = isHz ? childAvailSize[0] : childAvailSize[1];
-            const Unit availableMain = innerMain - s.Spacing * static_cast<f32>( numFlow > 0 ? numFlow - 1 : 0 );
-            const Unit leftover      = std::max( 0_u, availableMain - totalFixed - flexMarginSpace - innerMain * totalPercent );
+            const LinearShare grow = ResolveLinearShare( a_Node, childAvailSize );
 
-            // Pass 2: 
+            // Pass 2:
             // Measure flex-main children with their true distributed share.
-			for ( u32 i = 0; i < flexMainCount; ++i )
+            for ( u32 i = 0; i < flexMainCount; ++i )
             {
                 LayoutNode& child = *flexMainChildren[i];
 
-                const f32          growWeight = child.Style.FlexGrow > 0.f ? child.Style.FlexGrow : 1.f;
-                const Unit         share = totalGrow > 0.f ? leftover * ( growWeight / totalGrow ) : 0_u;
+                const Unit         share = grow.Leftover * ( GrowWeight( child, true ) / grow.TotalGrow );
                 const Constraints& c = child.Style.SizeConstraints;
 
                 Vec2<Unit> flexAvail = childAvailSize;
@@ -290,15 +298,6 @@ namespace
                 MeasureChild( a_Node, child, flexAvail, a_Ctx );
                 accumulateChild( child );
             }
-
-			// Cache the totals for ArrangeLinear to use.
-            a_Node.Layout.CachedLinear = { 
-                .TotalFixed = totalFixed, 
-                .FlexMarginSpace = flexMarginSpace,
-                .TotalPercent = totalPercent, 
-                .TotalGrow = totalGrow, 
-                .NumFlow = numFlow 
-            };
         }
         else // Overlay, Grid - no main-axis space-sharing between siblings
         {
@@ -542,11 +541,7 @@ namespace
     {
         const LayoutStyle&     s    = a_Node.Style;
         const bool             isHz = s.LayoutType == ELayoutType::Horizontal;
-		const LinearAggregate& cached = a_Node.Layout.CachedLinear;
-
-        const Unit innerMain = isHz ? a_Inner.Size[0] : a_Inner.Size[1];
-        const Unit available = innerMain - s.Spacing * static_cast<f32>( cached.NumFlow > 0 ? cached.NumFlow - 1 : 0 );
-        const Unit leftover  = std::max( 0_u, available - cached.TotalFixed - cached.FlexMarginSpace - innerMain * cached.TotalPercent );
+        const LinearShare grow = ResolveLinearShare( a_Node, a_Inner.Size );
         Unit cursor = isHz ? a_Inner.Origin[0] : a_Inner.Origin[1];
 
         // ---- Second pass: place each child ----
@@ -570,12 +565,12 @@ namespace
             const bool isFlexMain = ( isHz  && child.Style.WidthMode  == ESizing::Flex )
                                  || ( !isHz && child.Style.HeightMode  == ESizing::Flex );
 
-            f32 growWeight = child.Style.FlexGrow > 0.f ? child.Style.FlexGrow : ( isFlexMain ? 1.f : 0.f );
+            const f32 growWeight = GrowWeight( child, isFlexMain );
 
-            if ( growWeight > 0.f && cached.TotalGrow > 0.f )
+            if ( growWeight > 0.f && grow.TotalGrow > 0.f )
             {
                 const Constraints& c    = child.Style.SizeConstraints;
-                const Unit         share = leftover * ( growWeight / cached.TotalGrow );
+                const Unit         share = grow.Leftover * ( growWeight / grow.TotalGrow );
 
                 if ( isHz )
                     childSize[0] = std::clamp( isFlexMain ? share : childSize[0] + share, c.Min[0], c.Max[0] );
@@ -623,7 +618,7 @@ namespace
     static bool ArrangeGrid( LayoutNode& a_Node, Rect<Unit> a_Inner, LayoutContext& a_Ctx )
     {
         const LayoutStyle& s = a_Node.Style;
-		BumpAllocator& alloc = a_Ctx.Allocator;
+		ScratchArena& alloc = a_Ctx.Allocator;
 
         // ---- Collect flow children ----
 
@@ -655,7 +650,6 @@ namespace
 
         // ---- Compute per-child arranged sizes ----
 
-        // TODO: Replace with an arena allocator
         ScopedMark cellsMark( alloc );
         Span<Vec2<Unit>> childSizes = alloc.Allocate<Vec2<Unit>>( flowCount );
         Span<Unit>       colWidths  = alloc.Allocate<Unit>( dims.Columns );
