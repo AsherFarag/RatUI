@@ -203,9 +203,22 @@ bool Application::Initialize()
         return false;
     }
 
+    // Resources/ sits next to the executable (in the browser, at /Resources), so the working directory doesn't matter.
+    std::string fontDir = "Resources/Fonts/";
+    if ( char* basePath = SDL_GetBasePath() )
+    {
+        fontDir = basePath + fontDir;
+        SDL_free( basePath );
+    }
+
     m_FontCache = MakeUnique<FreeType::FontCache>();
-    m_FontCache->RegisterFontHandle( Fonts::Roboto,    "Resources/Fonts/Roboto-Medium.ttf" );
-    m_FontCache->RegisterFontHandle( Fonts::Minecraft, "Resources/Fonts/Minecraft.ttf" );
+    m_FontCache->RegisterFontHandle( Fonts::Roboto,    fontDir + "Roboto-Medium.ttf" );
+    m_FontCache->RegisterFontHandle( Fonts::Minecraft, fontDir + "Minecraft.ttf" );
+    if ( !m_FontCache->GetOrLoadFont( Fonts::Roboto ) || !m_FontCache->GetOrLoadFont( Fonts::Minecraft ) )
+    {
+        SDL_SetError( "could not load the fonts in %s", fontDir.c_str() );
+        return false;
+    }
 
     m_TextMetrics = MakeUnique<FreeType::TextMetrics>( *m_FontCache );
     m_Atlas       = MakeUnique<GlyphAtlas>( *m_Renderer, *m_TextMetrics );

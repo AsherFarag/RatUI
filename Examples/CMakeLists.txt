@@ -30,10 +30,12 @@ add_executable(RatUI_Examples
 
 target_link_libraries(RatUI_Examples PRIVATE RatUI::RatUI SDL2::SDL2)
 
-# Fonts are loaded from Resources/, relative to this directory.
-set_target_properties(RatUI_Examples PROPERTIES
-    VS_DEBUGGER_WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
-)
+# Fonts are loaded from Resources/ next to the executable, whatever the working directory.
+if(NOT EMSCRIPTEN)
+    add_custom_command(TARGET RatUI_Examples POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_CURRENT_SOURCE_DIR}/Resources" "$<TARGET_FILE_DIR:RatUI_Examples>/Resources"
+        VERBATIM)
+endif()
 
 # A shared SDL2 has to sit next to the executable.
 get_target_property(RATUI_SDL2_TYPE SDL2::SDL2 TYPE)
