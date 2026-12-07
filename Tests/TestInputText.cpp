@@ -102,6 +102,23 @@ TEST_CASE( "InputTextWidget: the default look reads its theme keys", "[Scene][Te
     REQUIRE( field->BorderThickness == 1_u ); // A field always has a border.
 }
 
+TEST_CASE( "InputTextWidget: a theme without a border thickness keeps the field's own", "[Scene][Text]" )
+{
+    FieldFixture  f;
+    Shared<Theme> theme = MakeShared<Theme>();
+    theme->SetFont( ThemeKey::Font::Default, FontHandle{ 1 } );
+    f.Scene.DefaultTheme = theme;
+
+    InputTextWidget* field = f.Scene.CreateWidget<InputTextWidget>( f.Root->GetLayoutID() );
+    field->BorderThickness = 0_u;
+    f.Frame();
+    REQUIRE( field->BorderThickness == 0_u ); // The theme has only a font.
+
+    theme->SetMetric( ThemeKey::Metric::ButtonBorderThickness, 3_u );
+    f.Frame();
+    REQUIRE( field->BorderThickness == 3_u );
+}
+
 #if RATUI_BACKEND_FREETYPE
 
 TEST_CASE( "InputTextBaseWidget: caret and selection rects follow the shaped text", "[Scene][Text][FreeType]" )
