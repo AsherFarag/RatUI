@@ -122,9 +122,9 @@ namespace RatUI::FreeType
             if ( ( forceEllipsis || lineOverflows ) && !Empty( lineGlyphs ) )
             {
                 // The ellipsis follows the visible text, not the spaces hanging after it.
-                lineGlyphs.erase( std::remove_if( lineGlyphs.begin(), lineGlyphs.end(),
-                                                  [&]( const ShapedGlyph& a_Glyph ) { return a_Glyph.Cluster >= visibleEndByte; } ),
-                                  lineGlyphs.end() );
+                Erase( lineGlyphs, std::remove_if( Begin( lineGlyphs ), End( lineGlyphs ),
+                                                   [&]( const ShapedGlyph& a_Glyph ) { return a_Glyph.Cluster >= visibleEndByte; } ),
+                       End( lineGlyphs ) );
 
                 if ( ellipsisWidth <= maxWidth )
                 {

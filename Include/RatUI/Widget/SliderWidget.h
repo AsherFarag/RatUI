@@ -120,7 +120,7 @@ namespace RatUI
             if ( a_Event.Button == EButtonID::MouseLeft && !m_IsDragging )
             {
                 m_IsDragging = true;
-                m_DragPointer = a_Event.Pointer.value_or( c_MousePointerID );
+                m_DragPointer = ( RatUI::HasValue( a_Event.Pointer ) ? RatUI::Value( a_Event.Pointer ) : c_MousePointerID );
                 if ( a_Event.PointerPosition )
                     m_LastPointerPos = *a_Event.PointerPosition;
                 GetScene().CapturePointer( m_DragPointer, GetLayoutID() );
@@ -154,7 +154,7 @@ namespace RatUI
 
         Reply OnButtonReleased( const ButtonEvent& a_Event ) override
         {
-            if ( a_Event.Button == EButtonID::MouseLeft && m_IsDragging && a_Event.Pointer.value_or( c_MousePointerID ) == m_DragPointer )
+            if ( a_Event.Button == EButtonID::MouseLeft && m_IsDragging && ( RatUI::HasValue( a_Event.Pointer ) ? RatUI::Value( a_Event.Pointer ) : c_MousePointerID ) == m_DragPointer )
             {
                 m_IsDragging = false;
                 GetScene().ReleasePointerCapture( m_DragPointer );
