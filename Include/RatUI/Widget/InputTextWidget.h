@@ -568,7 +568,7 @@ namespace RatUI
             }
 
             if ( editing )
-                a_Event.Drawer.AddRect( GetCaretRect(), { .FillColor = CaretColor.value_or( RenderStyle.FillColor ) } );
+                a_Event.Drawer.AddRect( GetCaretRect(), { .FillColor = ( RatUI::HasValue( CaretColor ) ? RatUI::Value( CaretColor ) : RenderStyle.FillColor ) } );
 
             a_Event.Drawer.PopClipRect();
         }

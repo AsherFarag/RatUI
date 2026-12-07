@@ -27,7 +27,7 @@ namespace RatUI
                 return Reply::Unhandled();
 
             m_IsPressed    = true;
-            m_PressPointer = a_Event.Pointer.value_or( c_MousePointerID );
+            m_PressPointer = ( RatUI::HasValue( a_Event.Pointer ) ? RatUI::Value( a_Event.Pointer ) : c_MousePointerID );
             return Reply::Handled();
         }
 

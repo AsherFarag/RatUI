@@ -20,6 +20,9 @@ releases may contain breaking API changes.
 
 ### Fixed
 
+- The core library and the FreeType backend reach `Optional`, `Array` and `HashMap` only through the container helpers
+  (`HasValue`/`Value`, `FindValue`, `Erase`, `Clear`, `Begin`/`End`, `PushBack`), so they build with containers set in
+  `RatUIContainerImpl.h` that have no std member functions.
 - A percent child's `SizeConstraints` count when a row or column shares out its leftover space.
 - A widget callback that creates a widget during `Scene::Reset()` no longer breaks the reset.
 

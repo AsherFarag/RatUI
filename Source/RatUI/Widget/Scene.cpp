@@ -89,7 +89,7 @@ namespace RatUI
             {
                 // A node arranged in several passes is reported once, against what it was before the first.
                 LayoutNode& node = *changes[i].Node;
-                if ( std::any_of( changes.begin(), changes.begin() + i, [&]( const GeometryChange& a_Change ) { return a_Change.Node == &node; } ) )
+                if ( std::any_of( Begin( changes ), Begin( changes ) + i, [&]( const GeometryChange& a_Change ) { return a_Change.Node == &node; } ) )
                     continue;
 
                 const GeometryEvent event{ .Size                = node.Layout.ParentRect.Size,
@@ -148,7 +148,7 @@ namespace RatUI
             return;
 
         const PointerEvent last = *Input.Hover;
-        Input.Hover.reset();
+        Input.Hover = NullOpt;
         SetHovered( c_InvalidNodeID, last );
     }
 
@@ -360,8 +360,8 @@ namespace RatUI
         if ( !a_Widget.IsNavGroup() )
         {
             Array<NavScope>& stack = Input.NavStack;
-            stack.erase( std::remove_if( stack.begin(), stack.end(), [id]( const NavScope& a_Scope ) { return a_Scope.Scope == id && !a_Scope.Modal; } ),
-                         stack.end() );
+            Erase( stack, std::remove_if( Begin( stack ), End( stack ), [id]( const NavScope& a_Scope ) { return a_Scope.Scope == id && !a_Scope.Modal; } ),
+                        End( stack ) );
         }
 
         if ( !a_Widget.IsFocusable() && Input.FocusedWidget == id )
@@ -378,11 +378,11 @@ namespace RatUI
         Array<LayoutNode*> path;
         for ( LayoutNode* parent = node->Parent(); parent; parent = parent->Parent() )
             PushBack( path, parent );
-        std::reverse( path.begin(), path.end() );
+        std::reverse( Begin( path ), End( path ) );
 
         const auto IsOnPath = [&]( NodeID a_ID )
         {
-            return std::any_of( path.begin(), path.end(), [&]( const LayoutNode* a_Node ) { return a_Node->ID == a_ID; } );
+            return std::any_of( Begin( path ), End( path ), [&]( const LayoutNode* a_Node ) { return a_Node->ID == a_ID; } );
         };
 
         // A scope pushed by hand (e.g. a dialog) stays until it is popped, wherever focus goes, and so does what is
@@ -504,7 +504,7 @@ namespace RatUI
     {
         // Taken first: a handler may change what is held.
         const HashMap<EButtonID, KeyPressTarget> presses = std::move( Input.KeyPresses );
-        Input.KeyPresses.clear();
+        Clear( Input.KeyPresses );
         Input.ModifierState     = EModifier::None;
         Input.DropNextTextInput = false;
 
@@ -650,10 +650,10 @@ namespace RatUI
         // --- Key release: goes to whatever took the press, even if focus moved since ---
         if ( isKey && a_Event.Released )
         {
-            if ( auto it = Input.KeyPresses.find( a_Event.Button ); it != Input.KeyPresses.end() )
+            if ( KeyPressTarget* pressed = FindValue( Input.KeyPresses, a_Event.Button ) )
             {
-                const KeyPressTarget press = it->second;
-                Input.KeyPresses.erase( it );
+                const KeyPressTarget press = *pressed;
+                Erase( Input.KeyPresses, a_Event.Button );
 
                 if ( IWidget* target = GetWidget( press.Widget ) )
                     ApplyReply( press.Activate ? target->OnActivate( { .Pressed = false } ) : target->OnButtonReleased( a_Event ) );
@@ -693,7 +693,7 @@ namespace RatUI
 
             // Navigation used the press, so it takes the text and the release that follow.
             Input.DropNextTextInput = true;
-            if ( Input.KeyPresses.find( a_Event.Button ) == Input.KeyPresses.end() )
+            if ( !FindValue( Input.KeyPresses, a_Event.Button ) )
                 Input.KeyPresses[a_Event.Button] = {};
             return true;
         }
@@ -701,7 +701,7 @@ namespace RatUI
         // --- Pointer buttons go to the captured widget or the one under the pointer; other releases to the focused widget ---
         NodeID targetWidget = Input.FocusedWidget;
 
-        const PointerID pointer   = a_Event.Pointer.value_or( c_MousePointerID );
+        const PointerID pointer   = ( RatUI::HasValue( a_Event.Pointer ) ? RatUI::Value( a_Event.Pointer ) : c_MousePointerID );
         const bool      isPointer = a_Event.PointerPosition && IsPointerButton( a_Event.Button );
         if ( isPointer )
         {
@@ -826,7 +826,7 @@ namespace RatUI
             return;
 
         // An event without a pointer ID is the mouse's, as in ProcessButtonEvent.
-        const PointerID pointer = a_Event.Pointer.value_or( c_MousePointerID );
+        const PointerID pointer = ( RatUI::HasValue( a_Event.Pointer ) ? RatUI::Value( a_Event.Pointer ) : c_MousePointerID );
         PointerGestureState& gesture = Input.PointerStates[pointer];
         const GestureConfig& cfg = Input.Config;
         const f64 now = m_ClockSeconds;
@@ -1061,7 +1061,7 @@ namespace RatUI
                 return false;
 
             const size  count   = Size( targets );
-            const size  current = static_cast<size>( std::find( targets.begin(), targets.end(), focusedNode ) - targets.begin() );
+            const size  current = static_cast<size>( std::find( Begin( targets ), End( targets ), focusedNode ) - Begin( targets ) );
             const bool  forward = a_Action == ENavAction::Next;
             size        next;
             if ( current == count )
@@ -1143,15 +1143,15 @@ namespace RatUI
         }
 
         Array<NavScope>& stack = Input.NavStack;
-        stack.erase( std::remove_if( stack.begin(), stack.end(), [id]( const NavScope& a_Scope ) { return a_Scope.Scope == id; } ), stack.end() );
+        Erase( stack, std::remove_if( Begin( stack ), End( stack ), [id]( const NavScope& a_Scope ) { return a_Scope.Scope == id; } ), End( stack ) );
         for ( NavScope& scope : stack )
         {
             if ( scope.Restored == id )
                 scope.Restored = c_InvalidNodeID;
         }
 
-        for ( auto it = Input.KeyPresses.begin(); it != Input.KeyPresses.end(); )
-            it = it->second.Widget == id ? Input.KeyPresses.erase( it ) : std::next( it );
+        for ( auto it = Begin( Input.KeyPresses ); it != End( Input.KeyPresses ); )
+            it = it->second.Widget == id ? Erase( Input.KeyPresses, it ) : std::next( it );
 
         for ( auto& [pointerID, gesture] : Input.PointerStates )
         {
