@@ -22,6 +22,8 @@ releases may contain breaking API changes.
 
 - A percent child's `SizeConstraints` count when a row or column shares out its leftover space.
 - A widget callback that creates a widget during `Scene::Reset()` no longer breaks the reset.
+- `InputTextWidget` keeps its own `BorderThickness` (0 included) under a theme that has no `ButtonBorderThickness`, such as
+  one of only a font. It used to get a border of at least 1 from any theme.
 
 ## [0.2.1] - 2026-11-29
 

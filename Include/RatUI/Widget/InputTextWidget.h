@@ -528,7 +528,9 @@ namespace RatUI
             RenderStyle     = a_Theme.GetTextStyle( ThemeKey::TextStyle::Default, RenderStyle );
             FillBrush       = a_Theme.GetBrush( ThemeKey::Brush::ButtonNormal, FillBrush );
             BorderColor     = a_Theme.GetColor( ThemeKey::Color::ButtonBorder, BorderColor );
-            BorderThickness = std::max( 1_u, a_Theme.GetMetric( ThemeKey::Metric::ButtonBorderThickness, BorderThickness ) );
+            // A theme without the metric (one of only a font) keeps the field's own thickness, 0 included.
+            if ( const Unit* borderThickness = a_Theme.TryGetMetric( ThemeKey::Metric::ButtonBorderThickness ) )
+                BorderThickness = std::max( 1_u, *borderThickness );
             Radius          = a_Theme.GetRadius( ThemeKey::Radii::Button, Radius );
             FocusRing.UpdateFromTheme( a_Theme );
             SelectionColor  = a_Theme.GetColor( ThemeKey::Color::TextSelection, SelectionColor );
