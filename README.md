@@ -22,7 +22,8 @@ It's designed for games and aims to integrate into your codebase rather than the
 * **Game friendly:** `Scene::DispatchInputEvent` and `Scene::IsPointerOverUI` tell your game which input is the UI's and which is its own.
 * **Animation:** easing curves and interpolation for animating widget properties.
 * **Backend-agnostic core:** the core has no third party dependencies. FreeType/HarfBuzz text and an OpenGL 3.3 / WebGL2 renderer are opt-in backends, and you can plug in your own through `IRenderer` and `ITextMetrics`.
-* **Bring your own types:** math and container types (`String`, `Array`, ...) are user overridable and default to the STL.
+* **Callbacks and Signals:** single-target `Callback`s with return values, and multicast `Signal`s with connections and collectors.
+* **Bring your own types:** math, container and callback types (`String`, `Array`, `Callback`, ...) are user overridable and default to the STL.
 * **Runs on the web:** the examples build to WebAssembly with Emscripten.
 
 ## Repository Structure
@@ -104,6 +105,28 @@ drawList.Flush( renderer );
 ```
 
 `OpenGLRenderer.h` includes `<GL/glew.h>` by default; define `RATUI_OPENGL_INCLUDE` (e.g. `-DRATUI_OPENGL_INCLUDE=<glad/gl.h>`) to use a different loader.
+
+### Callbacks and Signals
+
+A widget's notifications (`OnClick`, `OnChanged`, `OnSubmit`, `OnScroll`, and an animation's `OnStart` / `OnComplete` / `OnLoop`) are `Signal`s, so any number of targets can listen. A `Callback` holds a single target and can return a value. Both use the signature form and are driven by free functions:
+
+```cpp
+// Any number of targets, called in the order they connected.
+Connect( button->OnClick, []( ButtonBaseWidget& ) { std::puts( "Clicked!" ); } );
+Connection connection = Connect( field->OnSubmit, [&]( const String& a_Text ) { Save( a_Text ); } );
+Disconnect( field->OnSubmit, connection ); // Optional: keep the Connection only if you need to disconnect.
+
+// One target, with a return value.
+Callback<bool( int )> isValid = []( int a_Value ) { return a_Value > 0; };
+bool ok = InvokeOr( isValid, false, 5 ); // Or Invoke (must have a target) / TryInvoke( isValid, result, 5 ).
+
+// Return values from a Signal go through a collector, never "the last one wins".
+Signal<bool( const InputEvent& )> onKey;
+Collect::UntilTrue handled;
+EmitWith( onKey, handled, event );
+```
+
+Connecting or disconnecting from inside a target is safe, and a `Connection` is plain data: hand it back to its signal to disconnect, and a stale one is ignored. To use your own function type (an inplace function, say; its call operator must be callable on a const object, so `std::move_only_function` does not fit), add a `RatUICallbackImpl.h` to your include path that defines `RATUI_OVERRIDE_CALLBACK_IMPL` and `CallbackImpl<Signature>` with its `CoreTraits`. To replace `Signal` itself, add a `RatUISignalImpl.h` that defines `RATUI_OVERRIDE_SIGNAL_IMPL`. RatUI's own code only uses `Connect` and `Emit`, so a plain list of callbacks is enough; disconnecting, `EmitWith` and the reentrancy guarantees are only needed if your code uses them. See `Core/Callback.h` and `Core/Signal.h`.
 
 ## Building from Source
 

@@ -10,9 +10,32 @@ releases may contain breaking API changes.
 ### Added
 
 - `ScratchArena` and `ScopedMark` (`Core/Memory.h`): scratch memory that grows when it runs out.
+- `Signal<R( Args... )>`: any number of targets, called in connection order through `Connect`, `Emit`, `Disconnect`
+  and `DisconnectAll`. Targets may connect, disconnect or destroy the signal from inside an emit.
+- `Connection`, a plain id (trivially copyable and destructible) for `Disconnect( signal, connection )` and
+  `IsConnected( signal, connection )`. Ids are unique across signals, so a stale handle or one from another signal is
+  ignored.
+- Return values: `TryInvoke` and `InvokeOr` for a `Callback`, and `EmitWith` with the collectors in `RatUI::Collect`
+  (`All`, `Last`, `UntilTrue`) for a `Signal`.
+- `Core/Signal.h` holds `Signal`, `Connection`, the collectors and `Observable`; `Core/Callback.h`
+  holds `Callback`. Both come with `Core.h`.
+- `RatUICallbackImpl.h` and `RatUISignalImpl.h` are included if found, so `RATUI_OVERRIDE_CALLBACK_IMPL` and
+  `RATUI_OVERRIDE_SIGNAL_IMPL` can replace the defaults. RatUI's own code only needs `Connect` and `Emit` from a replacement signal;
+  the rest (disconnecting, `EmitWith`) is only compiled where it is used.
 
 ### Changed
 
+- **Breaking:** `Callback` takes a signature, `Callback<void( int )>` instead of `Callback<int>`.
+- **Breaking:** `ButtonBaseWidget::OnClick`, `InputTextWidget::OnChanged` / `OnSubmit`,
+  `ScrollContainerWidget::OnScroll` and `AnimationClip::OnStart` / `OnComplete` / `OnLoop` are `Signal`s. Use
+  `Connect( button->OnClick, ... )` instead of assigning. The button's constructor still takes a callback. To replace
+  the targets instead of adding one, `DisconnectAll` first (this also removes the constructor's callback).
+- **Breaking:** `AnimationClip::WithOnStart` / `WithOnComplete` / `WithOnLoop` add a target instead of replacing the
+  previous one, so calling one twice on a clip calls both.
+- **Breaking:** `Observable::Subscribe` adds a subscriber instead of replacing the last one, and returns a
+  `Connection`. `Observable::Unsubscribe` removes one.
+- **Breaking:** `AnimationClip` is move-only: it used to be copyable. Build a clip from a function instead of copying
+  a preset.
 - **Breaking:** layout scratch memory grows on demand. `Scene::SetLayoutScratchSize` and `BumpAllocator` are removed, and
   `LayoutContext::Allocator` is a `ScratchArena&`.
 - **Breaking:** `LinearAggregate` and `LayoutResult::CachedLinear` are removed.
@@ -27,6 +50,7 @@ releases may contain breaking API changes.
 - A widget callback that creates a widget during `Scene::Reset()` no longer breaks the reset.
 - `InputTextWidget` keeps its own `BorderThickness` (0 included) under a theme that has no `ButtonBorderThickness`, such as
   one of only a font. It used to get a border of at least 1 from any theme.
+- `Invoke` deduces its signature from the callback alone, so it accepts lvalue arguments.
 
 ## [0.2.1] - 2026-11-29
 

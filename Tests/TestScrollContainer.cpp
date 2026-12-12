@@ -160,7 +160,7 @@ TEST_CASE( "ScrollContainerWidget: content shrinking clamps the offset and repor
     fixture.Scroll->SetScrollOffset( { 0_u, 200_u } );
 
     Vec2<Unit> reported{ -1_u, -1_u };
-    fixture.Scroll->OnScroll = [&]( ScrollContainerWidget&, const ScrollEvent& a_Event ) { reported = a_Event.Offset; };
+    Connect( fixture.Scroll->OnScroll, [&]( ScrollContainerWidget&, const ScrollEvent& a_Event ) { reported = a_Event.Offset; } );
 
     // Five rows left: 150 tall in a 100 viewport.
     for ( size i = 5; i < Size( fixture.Rows ); ++i )
@@ -385,12 +385,12 @@ TEST_CASE( "ScrollContainerWidget: OnScroll for an offset layout changed runs on
     // The callback changes the layout, as a status label would.
     int  calls         = 0;
     bool sawFullLayout = true;
-    fixture.Scroll->OnScroll = [&]( ScrollContainerWidget&, const ScrollEvent& a_Event )
+    Connect( fixture.Scroll->OnScroll, [&]( ScrollContainerWidget&, const ScrollEvent& a_Event )
     {
         ++calls;
         sawFullLayout &= a_Event.Cause == EScrollCause::Layout;
         fixture.Rows[0]->GetLayout().FixedHeight( 60_u );
-    };
+    } );
 
     for ( size i = 5; i < Size( fixture.Rows ); ++i )
         fixture.Rows[i]->GetLayout().Visibility( EVisibility::Collapsed );
@@ -653,7 +653,7 @@ TEST_CASE( "ScrollContainerWidget: OnScroll says what changed and what caused it
 {
     ScrollSceneFixture fixture;
     Array<ScrollEvent> events;
-    fixture.Scroll->OnScroll = [&]( ScrollContainerWidget&, const ScrollEvent& a_Event ) { PushBack( events, a_Event ); };
+    Connect( fixture.Scroll->OnScroll, [&]( ScrollContainerWidget&, const ScrollEvent& a_Event ) { PushBack( events, a_Event ); } );
 
     fixture.Wheel( { 50_u, 50_u }, { 0_u, -1_u } );
     REQUIRE( Size( events ) == 1 );
@@ -745,7 +745,7 @@ TEST_CASE( "ScrollContainerWidget: focus scrolled into view reports OnScroll at 
 
     int          scrolls = 0;
     EScrollCause cause   = EScrollCause::Layout;
-    scroll->OnScroll = [&]( ScrollContainerWidget&, const ScrollEvent& a_Event ) { ++scrolls; cause = a_Event.Cause; };
+    Connect( scroll->OnScroll, [&]( ScrollContainerWidget&, const ScrollEvent& a_Event ) { ++scrolls; cause = a_Event.Cause; } );
 
     f.Scene.Input.InputMode = EInputMode::Navigation;
     f.Scene.SetFocus( last->GetLayoutID() );

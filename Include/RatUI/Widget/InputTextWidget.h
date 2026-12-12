@@ -25,8 +25,8 @@ namespace RatUI
         using TextBuffer = TextEditModel::TextBuffer;
 
         Unique<ITextEditPolicy> Policy;
-        Callback<const String&> OnChanged; ///< Called with the new text (UTF-8) whenever it changes.
-        Callback<const String&> OnSubmit;  ///< Called with the text (UTF-8) when the policy commits (Enter in single-line mode).
+        Signal<void( const String& )> OnChanged; ///< Emitted with the new text (UTF-8) whenever it changes. A target that changes the text makes later targets see the new text twice.
+        Signal<void( const String& )> OnSubmit;  ///< Emitted with the text (UTF-8) when the policy commits (Enter in single-line mode).
 
         Unit CaretWidth{ 1.5_u }; ///< Also reserved after the text when measuring, so the caret fits.
         Unit MinWidth{ 120_u };
@@ -228,7 +228,7 @@ namespace RatUI
             // Holding Enter shouldn't submit again with every key repeat.
             if ( outcome.Commited && !a_Event.Repeat )
             {
-                if ( OnSubmit ) OnSubmit( m_Utf8 );
+                Emit( OnSubmit, m_Utf8 );
                 if ( IsEditing() ) // OnSubmit may have moved focus on.
                     reply.Disengage();
             }
@@ -349,7 +349,7 @@ namespace RatUI
         {
             m_Utf8 = Unicode::EncodeUTF8( m_Model.GetTextBuffer().data(), m_Model.GetTextBuffer().size() );
             InvalidateShaped();
-            if ( OnChanged ) OnChanged( m_Utf8 );
+            Emit( OnChanged, m_Utf8 );
         }
 
         /** @brief The text changed: reshape it. */

@@ -35,7 +35,7 @@ namespace RatUI
     {
     public:
         using ValueType  = T;
-        using SetterType = Callback<const T&>;
+        using SetterType = Callback<void( const T& )>;
 
         AnimationTrack( T a_From, T a_To, SetterType a_Setter )
             : m_From  ( std::move(a_From)   )
@@ -45,11 +45,11 @@ namespace RatUI
 
         void Apply( f32 a_Time )
         {
-            if ( m_Setter ) m_Setter( Lerp( m_From, m_To, a_Time ) );
+            Invoke( m_Setter, Lerp( m_From, m_To, a_Time ) );
         }
 
-        void ApplyFrom() { if ( m_Setter ) m_Setter( m_From ); }
-        void ApplyTo()   { if ( m_Setter ) m_Setter( m_To );   }
+        void ApplyFrom() { Invoke( m_Setter, m_From ); }
+        void ApplyTo()   { Invoke( m_Setter, m_To );   }
 
     private:
         T          m_From;
@@ -81,9 +81,9 @@ namespace RatUI
         Easing        EasingFn    { EaseOutQuad{} };
         EPlaybackMode PlaybackMode{ EPlaybackMode::Once };
 
-        Callback<> OnStart;
-        Callback<> OnComplete;
-        Callback<> OnLoop;     ///< Called each time a loop or ping-pong cycle completes.
+        Signal<void()> OnStart;
+        Signal<void()> OnComplete;
+        Signal<void()> OnLoop;     ///< Emitted each time a loop or ping-pong cycle completes.
 
         /** @brief The normalized progress of the animation, from 0 to 1. */
         f32 GetProgress() const { return m_Progress; }
@@ -118,7 +118,7 @@ namespace RatUI
                 Visit( track, [&]( auto& a_Track ) { a_Track.ApplyFrom(); } );
             }
 
-            if ( OnStart ) OnStart();
+            Emit( OnStart );
 
             return *this;
         }
@@ -148,7 +148,7 @@ namespace RatUI
                     Visit( track, [&]( auto& a_Track ) { a_Track.ApplyTo(); } );
                 }
 
-                if ( OnComplete ) OnComplete();
+                Emit( OnComplete );
             }
         }
 
@@ -187,18 +187,18 @@ namespace RatUI
                 {
                     case EPlaybackMode::Once:
                         m_State = EAnimationState::Finished;
-                        if ( OnComplete ) OnComplete();
+                        Emit( OnComplete );
                         break;
 
                     case EPlaybackMode::Loop:
                         m_Elapsed = 0.f;
-                        if ( OnLoop ) OnLoop();
+                        Emit( OnLoop );
                         break;
 
                     case EPlaybackMode::PingPong:
                         m_Elapsed = 0.f;
                         m_Forward = !m_Forward;
-                        if ( OnLoop ) OnLoop();
+                        Emit( OnLoop );
                         break;
 
                     case EPlaybackMode::Repeat:
@@ -207,12 +207,12 @@ namespace RatUI
                         --m_RepeatCount;
                         if ( m_RepeatCount > 0 )
                         {
-                            if ( OnLoop ) OnLoop();
+                            Emit( OnLoop );
                         }
                         else
                         {
                             m_State = EAnimationState::Finished;
-                            if ( OnComplete ) OnComplete();
+                            Emit( OnComplete );
                         }
                         break;
                 }
@@ -227,9 +227,9 @@ namespace RatUI
         AnimationClip& WithDelay( f32 a_Delay ) { Delay = a_Delay; return *this; }
         AnimationClip& WithEasing( Easing a_Easing ) { EasingFn = std::move( a_Easing ); return *this; }
         AnimationClip& WithPlaybackMode( EPlaybackMode a_Mode ) { PlaybackMode = a_Mode; return *this; }
-        AnimationClip& WithOnStart( Callback<> a_Callback ) { OnStart = std::move( a_Callback ); return *this; }
-        AnimationClip& WithOnComplete( Callback<> a_Callback ) { OnComplete = std::move( a_Callback ); return *this; }
-        AnimationClip& WithOnLoop( Callback<> a_Callback ) { OnLoop = std::move( a_Callback ); return *this; }
+        AnimationClip& WithOnStart( Callback<void()> a_Callback ) { if ( IsBound( a_Callback ) ) Connect( OnStart, std::move( a_Callback ) ); return *this; }
+        AnimationClip& WithOnComplete( Callback<void()> a_Callback ) { if ( IsBound( a_Callback ) ) Connect( OnComplete, std::move( a_Callback ) ); return *this; }
+        AnimationClip& WithOnLoop( Callback<void()> a_Callback ) { if ( IsBound( a_Callback ) ) Connect( OnLoop, std::move( a_Callback ) ); return *this; }
 
         template<typename T>
         AnimationClip& WithEasing( T a_EasingFunc ) { EasingFn = Easing{ std::move( a_EasingFunc ) }; return *this; }
@@ -237,7 +237,7 @@ namespace RatUI
         template<typename T>
         AnimationClip& AddTrack( T a_From, T a_To, typename AnimationTrack<T>::SetterType a_Setter )
         {
-            RATUI_USER_ASSERT( a_Setter, "AnimationTrack setter cannot be null." );
+            RATUI_USER_ASSERT( IsBound( a_Setter ), "AnimationTrack setter cannot be null." );
             EmplaceBack( m_Tracks, AnimationTrack<T>{ std::move(a_From), std::move(a_To), std::move(a_Setter) } );
             return *this;
         }

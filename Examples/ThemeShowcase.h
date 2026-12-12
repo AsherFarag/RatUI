@@ -170,12 +170,12 @@ private:
         PanelWidget* buttons = AddBox( card, ELayoutType::Horizontal, 10_u );
         TextWidget*   counter = nullptr;
         ButtonWidget* click   = AddButton( buttons, "Click me", {}, &counter );
-        click->OnClick = [this, counter]( ButtonBaseWidget& )
+        Connect( click->OnClick, [this, counter]( ButtonBaseWidget& )
         {
             ++m_Clicks;
             counter->SetText( Text{ std::format( "Clicked {}x", m_Clicks ) } );
             SetStatus( std::format( "Button clicked {} time{}", m_Clicks, m_Clicks == 1 ? "" : "s" ) );
-        };
+        } );
         AddButton( buttons, "Reset", [this, counter]( ButtonBaseWidget& )
         {
             m_Clicks = 0;
@@ -205,7 +205,7 @@ private:
         AddFitText( card, "Text input", 13_u, true );
         InputTextWidget* name = AddInput( card, MakeUnique<SingleLineTextEditPolicy>() );
         name->SetPlaceholder( "Type here and press Enter" );
-        name->OnSubmit = [this]( const String& a_Text ) { SetStatus( "Submitted: " + a_Text ); };
+        Connect( name->OnSubmit, [this]( const String& a_Text ) { SetStatus( "Submitted: " + a_Text ); } );
 
         AddInput( card, MakeUnique<MultiLineTextEditPolicy>() )->SetText( "Multi-line field.\nEnter adds a line." );
     }
@@ -219,14 +219,14 @@ private:
         well->GetLayout().HeightMode( ESizing::Flex );
 
         ScrollContainerWidget* scroll = m_Scene.CreateWidget<ScrollContainerWidget>( well->GetLayoutID() );
-        scroll->OnScroll = [this]( ScrollContainerWidget&, const ScrollEvent& a_Event )
+        Connect( scroll->OnScroll, [this]( ScrollContainerWidget&, const ScrollEvent& a_Event )
         {
             // Also called when only the range changes (e.g. the list is resized); the status is about where it scrolled to.
             if ( a_Event.OffsetDelta[0] == 0_u && a_Event.OffsetDelta[1] == 0_u )
                 return;
 
             SetStatus( std::format( "Scrolled to {}, {}", static_cast<int>( a_Event.Offset[0].ToFloat() ), static_cast<int>( a_Event.Offset[1].ToFloat() ) ) );
-        };
+        } );
 
         scroll->ScrollPadding = Edges::All( 4_u ); // A focused row keeps clear of the list's edges, which clip its focus ring.
 
@@ -441,10 +441,10 @@ private:
     }
 
     /** @brief A header button, at most a_Width wide and never narrower than its label, that shows the accent color while selected. */
-    ToggleButton AddToggle( IWidget* a_Parent, String a_Label, Unit a_Width, std::function<void()> a_OnClick )
+    ToggleButton AddToggle( IWidget* a_Parent, String a_Label, Unit a_Width, Callback<void()> a_OnClick )
     {
         ToggleButton toggle;
-        toggle.Button = AddButton( a_Parent, std::move( a_Label ), [a_OnClick]( ButtonBaseWidget& ) { a_OnClick(); }, &toggle.Label );
+        toggle.Button = AddButton( a_Parent, std::move( a_Label ), [a_OnClick]( ButtonBaseWidget& ) { Invoke( a_OnClick ); }, &toggle.Label );
         toggle.Button->GetLayout().SizeConstraints( Constraints{ .Min = { 84_u, 0_u }, .Max = { a_Width, Limits<Unit>::max() } } );
         return toggle;
     }

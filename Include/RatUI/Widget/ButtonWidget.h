@@ -12,12 +12,15 @@ namespace RatUI
     class ButtonBaseWidget : public IWidget
     {
     public:
-		using OnClickCallback = Callback<ButtonBaseWidget&>;
-        OnClickCallback OnClick; ///< Callback that is invoked when the button is clicked.
+		using OnClickCallback = Callback<void( ButtonBaseWidget& )>;
+        Signal<void( ButtonBaseWidget& )> OnClick; ///< Emitted when the button is clicked.
 
         ButtonBaseWidget( OnClickCallback a_OnClick = {} )
-            : IWidget( { .Focus = EFocusPolicy::All, .Interactable = true } ), OnClick( std::move( a_OnClick ) )
-        {}
+            : IWidget( { .Focus = EFocusPolicy::All, .Interactable = true } )
+        {
+            if ( IsBound( a_OnClick ) ) // A user Signal need not ignore empty callbacks.
+                Connect( OnClick, std::move( a_OnClick ) );
+        }
 
         virtual ~ButtonBaseWidget() = default;
 
@@ -97,7 +100,7 @@ namespace RatUI
             m_PressPointer = NullOpt;
 
             if ( wasPressed )
-                Invoke( OnClick, *this );
+                Emit( OnClick, *this );
 
             return Reply::Handled();
         }

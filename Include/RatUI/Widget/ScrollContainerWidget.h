@@ -60,8 +60,8 @@ namespace RatUI
         static constexpr Unit c_ScrollbarSize = 16_u;
         static constexpr Unit c_WheelStep     = 40_u; ///< Distance scrolled per mouse wheel notch.
 
-        /** @brief Called whenever the offset or the scrollable range changes, whatever the cause. Never during layout. */
-        Callback<ScrollContainerWidget&, const ScrollEvent&> OnScroll;
+        /** @brief Emitted whenever the offset or the scrollable range changes, whatever the cause. Never during layout. */
+        Signal<void( ScrollContainerWidget&, const ScrollEvent& )> OnScroll;
 
         /**
          * @brief Keeps the view at the end of an axis while content is added, as long as it was at the end (e.g. a chat
@@ -276,8 +276,7 @@ namespace RatUI
             GetScene().SetContentOffset( m_ContentNodeID, { -offset[0], -offset[1] } );
             SyncScrollbars( a_Max );
 
-            if ( OnScroll )
-                OnScroll( *this, event );
+            Emit( OnScroll, *this, event );
         }
 
         NodeID CreateScrollbar( EOrient a_Orientation )

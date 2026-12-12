@@ -78,7 +78,7 @@ struct ProbeCounts
 struct ProbeWidget : IWidget
 {
     ProbeCounts&                   Counts;
-    Callback<const GeometryEvent&> OnGeometry;
+    Callback<void( const GeometryEvent& )> OnGeometry;
 
     ProbeWidget( ProbeCounts& a_Counts, const WidgetTraits& a_Traits = {} ) : IWidget( a_Traits ), Counts( a_Counts ) {}
 
@@ -91,7 +91,7 @@ struct ProbeWidget : IWidget
     void OnGeometryChanged( const LayoutNode&, const GeometryEvent& a_Event ) override
     {
         ++Counts.GeometryChanges;
-        if ( OnGeometry ) OnGeometry( a_Event );
+        Invoke( OnGeometry, a_Event );
     }
 
     void OnFocusLost( const FocusEvent& ) override { ++Counts.FocusLost; }

@@ -40,7 +40,7 @@ namespace
             Top   = AddButton( Root->GetLayoutID() );
             Field = Scene.CreateWidget<InputTextWidget>( Root->GetLayoutID() );
             Field->GetLayout().FixedWidth( 100_u ).FixedHeight( 30_u );
-            Field->OnSubmit = [this]( const String& a_Text ) { Submitted = a_Text; };
+            Connect( Field->OnSubmit, [this]( const String& a_Text ) { Submitted = a_Text; } );
             Bottom = AddButton( Root->GetLayoutID() );
 
             Layout();
@@ -477,7 +477,7 @@ TEST_CASE( "InputTextWidget: submitting doesn't close another scope when OnSubmi
     // The root stands in for a dialog, pushed while Top had focus.
     fixture.Scene.SetFocus( fixture.Top->GetLayoutID() );
     fixture.Scene.PushNavScope( fixture.Top->GetLayout().Parent()->ID );
-    fixture.Field->OnSubmit = [&]( const String& ) { fixture.Scene.SetFocus( fixture.Bottom->GetLayoutID() ); };
+    Connect( fixture.Field->OnSubmit, [&]( const String& ) { fixture.Scene.SetFocus( fixture.Bottom->GetLayoutID() ); } );
 
     fixture.Scene.SetFocus( fixture.Field->GetLayoutID() );
     fixture.Tap( EButtonID::KeyEnter );
@@ -530,7 +530,7 @@ TEST_CASE( "InputTextWidget: holding Enter submits once", "[Scene][Navigation][T
 {
     TextFieldNavFixture fixture;
     int                 submits = 0;
-    fixture.Field->OnSubmit     = [&]( const String& ) { ++submits; };
+    Connect( fixture.Field->OnSubmit, [&]( const String& ) { ++submits; } );
     fixture.Scene.Engage( fixture.Field->GetLayoutID() );
 
     fixture.Scene.DispatchInputEvent( { .Device = EDeviceID::Keyboard, .Payload = ButtonEvent{ .Button = EButtonID::KeyEnter, .Pressed = true, .Repeat = true } } );
@@ -548,7 +548,7 @@ TEST_CASE( "InputTextWidget: OnChanged reports each edit, and SetText normalises
 {
     TextFieldNavFixture fixture;
     Array<String>       changes;
-    fixture.Field->OnChanged = [&]( const String& a_Text ) { PushBack( changes, a_Text ); };
+    Connect( fixture.Field->OnChanged, [&]( const String& a_Text ) { PushBack( changes, a_Text ); } );
     fixture.Scene.Engage( fixture.Field->GetLayoutID() );
 
     fixture.Type( "a" );
