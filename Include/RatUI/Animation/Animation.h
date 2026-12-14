@@ -223,23 +223,43 @@ namespace RatUI
         // Builder Methods
         // ---------------------------------------------------
 
-        AnimationClip& WithDuration( f32 a_Duration ) { Duration = a_Duration; return *this; }
-        AnimationClip& WithDelay( f32 a_Delay ) { Delay = a_Delay; return *this; }
-        AnimationClip& WithEasing( Easing a_Easing ) { EasingFn = std::move( a_Easing ); return *this; }
-        AnimationClip& WithPlaybackMode( EPlaybackMode a_Mode ) { PlaybackMode = a_Mode; return *this; }
-        AnimationClip& WithOnStart( Callback<void()> a_Callback ) { if ( IsBound( a_Callback ) ) Connect( OnStart, std::move( a_Callback ) ); return *this; }
-        AnimationClip& WithOnComplete( Callback<void()> a_Callback ) { if ( IsBound( a_Callback ) ) Connect( OnComplete, std::move( a_Callback ) ); return *this; }
-        AnimationClip& WithOnLoop( Callback<void()> a_Callback ) { if ( IsBound( a_Callback ) ) Connect( OnLoop, std::move( a_Callback ) ); return *this; }
+        AnimationClip& WithDuration( f32 a_Duration ) & { Duration = a_Duration; return *this; }
+        AnimationClip& WithDelay( f32 a_Delay ) & { Delay = a_Delay; return *this; }
+        AnimationClip& WithEasing( Easing a_Easing ) & { EasingFn = std::move( a_Easing ); return *this; }
+        AnimationClip& WithPlaybackMode( EPlaybackMode a_Mode ) & { PlaybackMode = a_Mode; return *this; }
+        AnimationClip& WithOnStart( Callback<void()> a_Callback ) & { if ( IsBound( a_Callback ) ) Connect( OnStart, std::move( a_Callback ) ); return *this; }
+        AnimationClip& WithOnComplete( Callback<void()> a_Callback ) & { if ( IsBound( a_Callback ) ) Connect( OnComplete, std::move( a_Callback ) ); return *this; }
+        AnimationClip& WithOnLoop( Callback<void()> a_Callback ) & { if ( IsBound( a_Callback ) ) Connect( OnLoop, std::move( a_Callback ) ); return *this; }
 
         template<typename T>
-        AnimationClip& WithEasing( T a_EasingFunc ) { EasingFn = Easing{ std::move( a_EasingFunc ) }; return *this; }
+        AnimationClip& WithEasing( T a_EasingFunc ) & { EasingFn = Easing{ std::move( a_EasingFunc ) }; return *this; }
 
         template<typename T>
-        AnimationClip& AddTrack( T a_From, T a_To, typename AnimationTrack<T>::SetterType a_Setter )
+        AnimationClip& AddTrack( T a_From, T a_To, typename AnimationTrack<T>::SetterType a_Setter ) &
         {
             RATUI_USER_ASSERT( IsBound( a_Setter ), "AnimationTrack setter cannot be null." );
             EmplaceBack( m_Tracks, AnimationTrack<T>{ std::move(a_From), std::move(a_To), std::move(a_Setter) } );
             return *this;
+        }
+
+        // The same on a temporary, returning a new clip, so one (which can't be copied) can be built in one expression:
+        // AddClip( id, AnimationClip{}.WithDuration( 1.f ).AddTrack( ... ) ).
+
+        AnimationClip WithDuration( f32 a_Duration ) && { return std::move( WithDuration( a_Duration ) ); }
+        AnimationClip WithDelay( f32 a_Delay ) && { return std::move( WithDelay( a_Delay ) ); }
+        AnimationClip WithEasing( Easing a_Easing ) && { return std::move( WithEasing( std::move( a_Easing ) ) ); }
+        AnimationClip WithPlaybackMode( EPlaybackMode a_Mode ) && { return std::move( WithPlaybackMode( a_Mode ) ); }
+        AnimationClip WithOnStart( Callback<void()> a_Callback ) && { return std::move( WithOnStart( std::move( a_Callback ) ) ); }
+        AnimationClip WithOnComplete( Callback<void()> a_Callback ) && { return std::move( WithOnComplete( std::move( a_Callback ) ) ); }
+        AnimationClip WithOnLoop( Callback<void()> a_Callback ) && { return std::move( WithOnLoop( std::move( a_Callback ) ) ); }
+
+        template<typename T>
+        AnimationClip WithEasing( T a_EasingFunc ) && { return std::move( WithEasing( std::move( a_EasingFunc ) ) ); }
+
+        template<typename T>
+        AnimationClip AddTrack( T a_From, T a_To, typename AnimationTrack<T>::SetterType a_Setter ) &&
+        {
+            return std::move( AddTrack<T>( std::move( a_From ), std::move( a_To ), std::move( a_Setter ) ) );
         }
 
     protected:
@@ -256,8 +276,10 @@ namespace RatUI
     {
     public:
 
+        /** @brief Not from a clip's callback while the player ticks. */
         AnimationPlayer& AddClip( StringID a_ID, AnimationClip a_Clip )
         {
+            RATUI_USER_ASSERT( !m_Ticking, "AddClip from a clip's callback: the player is iterating its clips." );
             Emplace( m_Clips, a_ID, std::move(a_Clip) );
             return *this;
         }
@@ -267,8 +289,10 @@ namespace RatUI
             return FindValue( m_Clips, a_ID );
         }
 
+        /** @brief Not from a clip's callback while the player ticks: Stop the clip there instead. */
         void RemoveClip( StringID a_ID )
         {
+            RATUI_USER_ASSERT( !m_Ticking, "RemoveClip from a clip's callback: the player is iterating its clips." );
             Erase( m_Clips, a_ID );
         }
 
@@ -296,20 +320,21 @@ namespace RatUI
             }
         }
 
-        /**
-         * @brief
-         */
+        /** @brief Advances every playing clip. */
         void Tick(f32 a_DeltaSeconds)
         {
+            m_Ticking = true;
             for ( auto& [_, clip] : m_Clips )
             {
                 clip.Tick( a_DeltaSeconds );
             }
+            m_Ticking = false;
         }
 
     protected:
         HashMap<StringID, AnimationClip, StringIDHash, std::equal_to<StringID>> 
         m_Clips;
+        bool m_Ticking{ false }; ///< Clips can't be added or removed meanwhile.
     };
 
 } // namespace RatUI

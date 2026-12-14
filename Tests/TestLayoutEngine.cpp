@@ -1275,6 +1275,16 @@ TEST_CASE( "ScratchArena grows without moving what it already handed out", "[lay
         REQUIRE( first[i] == i );
 }
 
+TEST_CASE( "ScratchArena doubles its capacity as it grows", "[layout-engine][scratch]" )
+{
+    // 4000 bytes at a time: blocks of 4 KiB, 4 KiB, 8 KiB, 16 KiB and 32 KiB hold nine of them.
+    ScratchArena scratch;
+    for ( int i = 0; i < 9; ++i )
+        scratch.Allocate<u64>( 500 );
+
+    REQUIRE( scratch.Capacity() == 64u * 1024u );
+}
+
 TEST_CASE( "ScratchArena reuses what is rolled back, and Reset keeps what it grew to", "[layout-engine][scratch]" )
 {
     ScratchArena scratch;

@@ -35,7 +35,7 @@ releases may contain breaking API changes.
 - **Breaking:** `Observable::Subscribe` adds a subscriber instead of replacing the last one, and returns a
   `Connection`. `Observable::Unsubscribe` removes one.
 - **Breaking:** `AnimationClip` is move-only: it used to be copyable. Build a clip from a function instead of copying
-  a preset.
+  a preset, or in one expression: `AddClip( id, AnimationClip{}.WithDuration( 1.f ).AddTrack( ... ) )`.
 - **Breaking:** layout scratch memory grows on demand. `Scene::SetLayoutScratchSize` and `BumpAllocator` are removed, and
   `LayoutContext::Allocator` is a `ScratchArena&`.
 - **Breaking:** `LinearAggregate` and `LayoutResult::CachedLinear` are removed.

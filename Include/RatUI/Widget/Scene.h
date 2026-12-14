@@ -270,7 +270,11 @@ namespace RatUI
         template<std::invocable<const IWidget&> Func>
         void ForEachChildWidget( NodeID a_NodeID, Func&& a_Func ) const;
 
-        /** @brief Destroys every widget as DestroyWidget does (OnDestroy, and OnDisengage / OnFocusLost if engaged or focused) and clears the input state. */
+        /**
+         * @brief Destroys every widget as DestroyWidget does (OnDestroy, and OnDisengage / OnFocusLost if engaged or focused)
+         * and clears the input state. Widgets an OnDestroy creates are destroyed too, but an OnDestroy that keeps
+         * creating more is cut off after a few rounds, and the widgets left then get no OnDestroy.
+         */
         void Reset();
 
     protected:

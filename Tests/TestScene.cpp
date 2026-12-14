@@ -515,8 +515,8 @@ TEST_CASE( "TextClipRect: clips at the node's edge only on the axis the text ove
 
 TEST_CASE( "Scene: OnGeometryChanged is called for widgets that ask, when layout changes their size", "[Scene]" )
 {
-    NavFixture   f;
     ProbeCounts  plain, asked;
+    NavFixture   f;
     f.Scene.CreateWidget<ProbeWidget>( f.Root->GetLayoutID(), plain );
     ProbeWidget* probe = f.Scene.CreateWidget<ProbeWidget>( f.Root->GetLayoutID(), asked );
     probe->GetLayout().NotifyGeometry = true;
@@ -544,8 +544,8 @@ TEST_CASE( "Scene: OnGeometryChanged is called for widgets that ask, when layout
 
 TEST_CASE( "Scene: a layout change made in OnGeometryChanged is laid out before UpdateLayout returns", "[Scene]" )
 {
-    NavFixture    f;
     ProbeCounts   counts;
+    NavFixture    f;
     ProbeWidget*  probe  = f.Scene.CreateWidget<ProbeWidget>( f.Root->GetLayoutID(), counts );
     probe->GetLayout().NotifyGeometry = true;
     ButtonWidget* button = f.AddButton( f.Root->GetLayoutID() );
@@ -562,8 +562,8 @@ TEST_CASE( "Scene: a layout change made in OnGeometryChanged is laid out before 
 
 TEST_CASE( "Scene: layout only runs when something changed", "[Scene]" )
 {
-    NavFixture    f;
     ProbeCounts   counts;
+    NavFixture    f;
     ProbeWidget*  probe  = f.Scene.CreateWidget<ProbeWidget>( f.Root->GetLayoutID(), counts );
     ButtonWidget* first  = f.AddButton( f.Root->GetLayoutID() );
     ButtonWidget* second = f.AddButton( f.Root->GetLayoutID() );
@@ -642,8 +642,8 @@ TEST_CASE( "Scene: a root other than the one last laid out is laid out, even at 
 
 TEST_CASE( "Scene: destroying the focused, engaged widget tells it and leaves no focus behind", "[Scene]" )
 {
-    NavFixture   f;
     ProbeCounts  counts;
+    NavFixture   f;
     ProbeWidget* probe = f.Scene.CreateWidget<ProbeWidget>( f.Root->GetLayoutID(), counts,
                                                            WidgetTraits{ .Focus = EFocusPolicy::All, .Interactable = true, .Engageable = true } );
     const NodeID id = probe->GetLayoutID();
@@ -918,8 +918,8 @@ TEST_CASE( "Scene: a collapsed root is laid out once, then left alone", "[Scene]
 
 TEST_CASE( "Scene: a watched node without a widget is reported to the widget it is inside", "[Scene]" )
 {
-    NavFixture   f;
     ProbeCounts  counts;
+    NavFixture   f;
     ProbeWidget* probe = f.Scene.CreateWidget<ProbeWidget>( f.Root->GetLayoutID(), counts );
     LayoutNode&  inner = f.Scene.CreateLayoutNode( {}, probe->GetLayoutID() );
     inner.FixedWidth( 30_u ).FixedHeight( 10_u );
@@ -935,8 +935,8 @@ TEST_CASE( "Scene: a watched node without a widget is reported to the widget it 
 
 TEST_CASE( "Scene: a content size change is reported with what it was", "[Scene]" )
 {
-    NavFixture   f;
     ProbeCounts  counts;
+    NavFixture   f;
     ProbeWidget* probe = f.Scene.CreateWidget<ProbeWidget>( f.Root->GetLayoutID(), counts );
     probe->GetLayout().FixedWidth( 100_u ).FixedHeight( 100_u ).NotifyGeometry = true;
     LayoutNode& inner = f.Scene.CreateLayoutNode( {}, probe->GetLayoutID() );
@@ -957,8 +957,8 @@ TEST_CASE( "Scene: a content size change is reported with what it was", "[Scene]
 
 TEST_CASE( "Scene: a node that changes in several passes of one layout is reported once, against where it started", "[Scene]" )
 {
-    NavFixture   f;
     ProbeCounts  counts;
+    NavFixture   f;
     ProbeWidget* probe = f.Scene.CreateWidget<ProbeWidget>( f.Root->GetLayoutID(), counts );
     probe->GetLayout().LayoutType( ELayoutType::Vertical ).FixedWidth( 50_u ).NotifyGeometry = true;
     f.Scene.CreateWidget<SceneWrappingProbe>( probe->GetLayoutID() )->GetLayout().FlexWidth().SizeConstraints( Constraints{ .Max = { 40_u, Limits<Unit>::max() } } );
@@ -1494,4 +1494,64 @@ TEST_CASE( "Scene: a widget an OnDestroy creates during Reset gets its OnDestroy
 
     scene.Reset();
     REQUIRE( counts.Destroyed == 1 );
+}
+
+TEST_CASE( "Scene: Reset ends when an OnDestroy always creates another widget", "[Scene]" )
+{
+    struct Respawning : IWidget
+    {
+        int* Destroyed{ nullptr };
+
+        void OnDestroy() override
+        {
+            ++*Destroyed;
+            GetScene().CreateRootWidget<Respawning>()->Destroyed = Destroyed;
+        }
+    };
+
+    int destroyed = 0;
+    {
+        RatUI::Scene scene;
+        scene.CreateRootWidget<Respawning>()->Destroyed = &destroyed;
+        scene.Reset();
+        REQUIRE( destroyed > 1 );
+        REQUIRE( scene.GetWidget( scene.RootWidget ) == nullptr );
+    }
+}
+
+TEST_CASE( "Scene: an OnDestroy that creates a widget inside itself gets that widget destroyed too", "[Scene]" )
+{
+    struct Nesting : IWidget
+    {
+        ProbeCounts* Counts{ nullptr };
+        void OnDestroy() override { GetScene().CreateWidget<ProbeWidget>( GetLayoutID(), *Counts ); }
+    };
+
+    ProbeCounts  counts;
+    RatUI::Scene scene;
+    scene.CreateRootWidget<Nesting>()->Counts = &counts;
+    scene.Reset();
+    REQUIRE( counts.Destroyed == 1 );
+}
+
+TEST_CASE( "Scene: Reset ends when an OnDestroy creates several widgets", "[Scene]" )
+{
+    struct Spawning : IWidget
+    {
+        int* Destroyed{ nullptr };
+        void OnDestroy() override
+        {
+            ++*Destroyed;
+            GetScene().CreateRootWidget<Spawning>()->Destroyed = Destroyed;
+            GetScene().CreateRootWidget<Spawning>()->Destroyed = Destroyed;
+        }
+    };
+
+    int destroyed = 0;
+    {
+        RatUI::Scene scene;
+        scene.CreateRootWidget<Spawning>()->Destroyed = &destroyed;
+        scene.Reset();
+        REQUIRE( destroyed == 255 ); // 1 + 2 + 4 + ... over 8 rounds.
+    }
 }

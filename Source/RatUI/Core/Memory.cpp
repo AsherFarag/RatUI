@@ -15,7 +15,8 @@ namespace RatUI
         {
             if ( m_Top.Block == Size( m_Blocks ) )
             {
-                const u32 blockSize = std::max( a_Size + a_Alignment, c_MinBlockSize );
+                // At least the capacity so far, so the arena doubles as it grows.
+                const u32 blockSize = std::max( { a_Size + a_Alignment, c_MinBlockSize, Capacity() } );
                 PushBack( m_Blocks, Block{ Unique<byte[]>( new byte[blockSize] ), blockSize } ); // Uninitialised: never read before written.
             }
 

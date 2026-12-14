@@ -1140,6 +1140,10 @@ namespace RatUI
                 widget->OnFocusLost( FocusEvent{} );
             }
             widget->OnDestroy();
+
+            // It may have created widgets inside itself.
+            while ( LayoutNode* child = a_Node.FirstChild() )
+                DestroyWidgetImmediately( *child );
         }
 
         Array<NavScope>& stack = Input.NavStack;
@@ -1186,19 +1190,21 @@ namespace RatUI
 
     void Scene::Reset()
     {
-        // Destroyed like any other widget, so each gets its OnDestroy. Repeated, as an OnDestroy may create a widget
-        // in a slot already passed.
-        for ( bool destroyed = true; destroyed; )
+        // Destroyed like any other widget, so each gets its OnDestroy. In rounds: the roots are listed first, so those
+        // an OnDestroy creates wait for the next round. Bounded, as an OnDestroy that always creates more would never
+        // let it end: what is left then goes without its OnDestroy.
+        constexpr u32 c_MaxRounds = 8;
+        Array<NodeID> roots;
+        for ( u32 round = 0; round < c_MaxRounds; ++round )
         {
-            destroyed = false;
-            m_Layouts.ForEach( [&]( LayoutNode& a_Node )
-            {
-                if ( !a_Node.Parent() )
-                {
-                    DestroyWidgetImmediately( a_Node );
-                    destroyed = true;
-                }
-            } );
+            Clear( roots );
+            m_Layouts.ForEach( [&]( LayoutNode& a_Node ) { if ( !a_Node.Parent() ) PushBack( roots, a_Node.ID ); } );
+            if ( Empty( roots ) )
+                break;
+
+            for ( NodeID id : roots )
+                if ( LayoutNode* node = m_Layouts.Get( id ) )
+                    DestroyWidgetImmediately( *node );
         }
 
         m_Layouts.Clear();
