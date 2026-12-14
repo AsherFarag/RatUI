@@ -7,22 +7,8 @@
 
 /**
  * @file Callback.h
- * @brief Callback: holds at most one target, which may return a value. For many targets, see Signal.h.
- *
- * @code
- *  Callback<bool( int )> isValid = []( int a_Value ) { return a_Value > 0; };
- *  bool ok = InvokeOr( isValid, false, 5 );
- * @endcode
- *
- * To use your own type, provide RatUICallbackImpl.h on the include path, and in it define
- * RATUI_OVERRIDE_CALLBACK_IMPL, a `CallbackImpl<Signature>` template and its CoreTraits
- * (Signature, ReturnType, IsBound, Unbind, Invoke), as below for std::function.
- * The free functions deduce the signature from the callback, so `CallbackImpl<Sig>` must name a template whose
- * parameter is the signature (e.g. `my_function<Sig>` or `inplace_function<Sig, 64>`).
- * Callbacks are called through a const reference, so the type's call operator must work on a const object
- * (std::move_only_function, whose operator() is non-const for a plain signature, does not fit).
- *
- * @warning Callbacks are not thread-safe and are meant for a single thread (e.g. the main UI thread).
+ * @brief Callback: at most one target, which may return a value (see Signal.h for many). Single-threaded.
+ * Replaceable through RatUICallbackImpl.h: see "Using your own Callback or Signal" in the README.
  */
 
 #if defined(__has_include)
@@ -166,12 +152,15 @@ namespace RatUI
         return true;
     }
 
-    /** @brief Calls the callback and returns its result, or a_Fallback if it has no target. */
+    /** @brief Calls the callback and returns its result, or a_Fallback if it has no target. Not for reference results. */
     template<typename _Signature, typename... A>
         requires ( !std::is_void_v<SignatureReturnType<_Signature>> )
     auto InvokeOr( const Callback<_Signature>& a_Callback, std::type_identity_t<SignatureReturnType<_Signature>> a_Fallback, A&&... a_Args )
         -> SignatureReturnType<_Signature>
     {
+        static_assert( !std::is_reference_v<SignatureReturnType<_Signature>>,
+            "InvokeOr would return a reference to its fallback, usually a temporary. Check IsBound and use Invoke." );
+
         using Traits = CoreTraits<Callback<_Signature>>;
         if ( !Traits::IsBound( a_Callback ) )
             return std::forward<SignatureReturnType<_Signature>>( a_Fallback ); // Moves a value, so move-only results work.

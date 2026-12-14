@@ -161,6 +161,9 @@ TEST_CASE( "Signal: a connection from another signal is ignored", "[signal]" )
     REQUIRE_FALSE( IsConnected( signal, theirs ) );
     Disconnect( signal, theirs );
     REQUIRE( IsConnected( signal, mine ) );
+    REQUIRE( IsConnected( other, theirs ) ); // Left as it was, so its own signal can still disconnect it.
+    Disconnect( other, theirs );
+    REQUIRE( Empty( other ) );
     REQUIRE( IsConnected( other, Connect( other, [] {} ) ) );
 
     Emit( signal );

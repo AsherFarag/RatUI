@@ -7,33 +7,8 @@
 
 /**
  * @file Signal.h
- * @brief Signal: holds any number of targets, called in the order they connected, plus Connection,
- * the EmitWith collectors and Observable.
- *
- * @code
- *  Signal<void( ButtonBaseWidget& )> onClick;
- *  Connection connection = Connect( onClick, []( ButtonBaseWidget& ) { ... } );
- *  Emit( onClick, button );
- * @endcode
- *
- * To use your own type, provide RatUISignalImpl.h on the include path, and in it define
- * RATUI_OVERRIDE_SIGNAL_IMPL, `SignalImpl<Signature>` (a template whose parameter is the signature) with its
- * CoreTraits, and `ConnectionImpl`: whatever handle your Connect returns (an id, or an empty struct). Connections are
- * only ever passed back to the signal they came from, so ConnectionImpl needs no CoreTraits.
- *
- * RatUI's own code (widgets, animation, Observable) only needs the minimum, so a simple signal is enough:
- *  - `CoreTraits<SignalImpl<Sig>>::Connect( signal, Callback<Sig> )`, returning a ConnectionImpl. It is only given
- *    bound callbacks.
- *  - `CoreTraits<SignalImpl<Sig>>::Emit( signal, args... )`, calling every target. It must cope with Emit being
- *    called again from inside a target (a plain loop over the targets does).
- * RatUI never connects, disconnects or destroys a signal from inside its emit, and never keeps a Connection.
- * The rest is optional and only compiled where your code uses it:
- *  - `CoreTraits<SignalImpl<Sig>>`: Disconnect( signal, connection ), IsConnected( signal, connection ),
- *    DisconnectAll, Size, Empty, EmitWith( signal, collector, args... ).
- * The default below adds the safety features on top: targets may connect, disconnect or destroy the signal during
- * an emit, and a Connection that is stale or from another signal is ignored.
- *
- * @warning Signals are not thread-safe and are meant for a single thread (e.g. the main UI thread).
+ * @brief Signal (any number of targets), Connection, the EmitWith collectors and Observable. Single-threaded.
+ * Replaceable through RatUISignalImpl.h: see "Using your own Callback or Signal" in the README.
  */
 
 #if defined(__has_include)
@@ -52,31 +27,34 @@
 namespace RatUI
 {
     /**
-     * @brief A handle to one target connected to a signal: plain data, trivially copyable and destructible.
-     * Pass it back to the signal it came from to disconnect. Ids are unique across all signals, so a handle that is
-     * stale, empty or from another signal matches nothing and is harmless.
+     * @brief A handle to one connected target, for disconnecting it. Plain data. Ids are never reused, so a handle
+     * that is stale, empty or from another signal matches nothing.
      */
-    struct ConnectionImpl
+    class ConnectionImpl
     {
-        u64 Id{ 0 }; ///< 0 for an empty handle.
+    public:
+        ConnectionImpl() = default; ///< An empty handle.
 
         friend bool operator==( const ConnectionImpl&, const ConnectionImpl& ) = default;
+
+    private:
+        template<typename> friend struct CoreTraits;
+
+        explicit ConnectionImpl( u64 a_Id ) : Id( a_Id ) {}
+
+        u64 Id{ 0 }; ///< 0 for an empty handle.
     };
 
     static_assert( std::is_trivially_copyable_v<ConnectionImpl> && std::is_trivially_destructible_v<ConnectionImpl> );
 
     namespace Detail
     {
-        /** @brief Connection ids, never reused. Atomic, as signals on different threads share it. */
+        /** @brief Shared by every signal, so an id is never issued twice. Atomic, for signals on other threads. */
         inline std::atomic<u64> g_NextConnectionId{ 1 };
 
         /**
-         * @brief The slots of one signal, on the heap so an emit can carry on if a slot destroys the signal: the
-         * signal then hands its core over to the running emit, which frees it when the emit returns.
-         *
-         * While an emit is running, Slots never changes size, so a running slot is never moved or destroyed:
-         * a slot disconnected mid-emit only has its Id cleared, and one connected mid-emit waits in Pending.
-         * Both are settled once the outermost emit returns.
+         * @brief One signal's slots, on the heap so a running emit can outlive its signal. Slots never resizes during an
+         * emit: a disconnected slot loses its Id, a new one waits in Pending, and both settle when the emit ends.
          */
         template<typename _Signature>
         struct SignalCore
@@ -112,7 +90,8 @@ namespace RatUI
                 return id;
             }
 
-            void Disconnect( u64 a_Id )
+            /** @brief Disconnects a_Id's slot and zeroes a_Id before its closure is freed, as that may own a_Id. */
+            void Disconnect( u64& a_Id )
             {
                 if ( a_Id == 0 )
                     return;
@@ -123,6 +102,7 @@ namespace RatUI
                         continue;
 
                     slot.Id = 0;
+                    a_Id    = 0;
                     --Live;
                     HasDead = true;
                     if ( EmitDepth == 0 )
@@ -136,6 +116,7 @@ namespace RatUI
                         continue;
 
                     slot.Id = 0; // Not running yet, dropped when Pending joins Slots.
+                    a_Id    = 0;
                     --Live;
                     return;
                 }
@@ -195,13 +176,8 @@ namespace RatUI
 
         private:
             /**
-             * @brief Drops disconnected slots and moves Pending into Slots, then frees the core if its signal is gone.
-             * Only called outside an emit, and may free the core, so callers touch nothing after it.
-             *
-             * Destroying a closure runs arbitrary destructors, which may connect, disconnect, or destroy the signal.
-             * So dead closures are moved into a local array and destroyed with EmitDepth held, once Slots is
-             * consistent: what they connect waits in Pending, and a signal they destroy leaves the core orphaned.
-             * Repeated until a pass leaves nothing to settle.
+             * @brief Drops dead slots and joins Pending to Slots, repeating while the dead closures (freed with EmitDepth
+             * held) change the signal; then frees an orphaned core. Callers touch nothing after it.
              */
             void Settle()
             {
@@ -227,6 +203,9 @@ namespace RatUI
 
             void CompactInto( Array<Slot>& a_Dead )
             {
+                // Cleared first: moving or destroying a closure below may disconnect a slot already kept, which sets it again.
+                HasDead = false;
+
                 size kept = 0;
                 const size count = Size( Slots );
                 for ( size i = 0; i < count; ++i )
@@ -243,7 +222,6 @@ namespace RatUI
                     ++kept;
                 }
                 Resize( Slots, kept );
-                HasDead = false;
             }
         };
     } // namespace Detail
@@ -305,10 +283,9 @@ namespace RatUI
 
         static void Disconnect( Type& a_Signal, ConnectionImpl& a_Connection )
         {
-            // Empty first: the closure freed below may own a_Connection.
-            const u64 id = std::exchange( a_Connection.Id, 0 );
+            // A connection that isn't this signal's is left as it is, so it can still be handed back to its own.
             if ( a_Signal.m_Core )
-                a_Signal.m_Core->Disconnect( id );
+                a_Signal.m_Core->Disconnect( a_Connection.Id );
         }
 
         static bool IsConnected( const Type& a_Signal, const ConnectionImpl& a_Connection )
@@ -367,13 +344,8 @@ namespace RatUI
 namespace RatUI
 {
     /**
-     * @brief Signal holds any number of targets and calls each of them, in the order they connected, on Emit.
-     * Connecting or disconnecting from inside a target is safe: a target connected during an emit is first called by
-     * the next emit, and one disconnected during an emit isn't called again. A target may also destroy the signal.
-     * These are the default's guarantees; it can be replaced by defining RATUI_OVERRIDE_SIGNAL_IMPL in RatUISignalImpl.h.
-     * @tparam _Signature The function signature, e.g. `void( ButtonBaseWidget& )`. For a return value, see EmitWith.
-     * @note Every target is given the same arguments, as lvalues, so a signature can't take an rvalue reference or a
-     *       move-only type by value: take those by reference instead.
+     * @brief Calls each target, in connection order, on Emit. Targets may connect (first called next emit), disconnect
+     * or destroy the signal mid-emit. Targets get the arguments as lvalues: take move-only types by reference.
      */
     template<typename _Signature>
     using Signal = SignalImpl<_Signature>;
@@ -393,7 +365,7 @@ namespace RatUI
 
     /**
      * @brief Disconnects a target from this signal, and empties a_Connection.
-     * A connection that is empty, stale or from another signal is ignored.
+     * A connection that is empty, stale or from another signal is ignored and left as it is.
      */
     template<typename _Signature>
     void Disconnect( Signal<_Signature>& a_Signal, Connection& a_Connection )
@@ -516,6 +488,7 @@ namespace RatUI
          * @brief Adds a subscriber that is called whenever the value changes. Earlier subscribers are kept.
          * @param a_Callback The callback to invoke when the value changes.
          * @param a_InvokeImmediately If true, the callback is called at once with the current value. Default is true.
+         *        That call comes before it is subscribed, so a Set it makes from inside the call doesn't reach it.
          * @return A handle for unsubscribing.
          */
         Connection Subscribe( CallbackType a_Callback, bool a_InvokeImmediately = true )
@@ -527,7 +500,7 @@ namespace RatUI
             return Connect( m_OnChanged, std::move( a_Callback ) );
         }
 
-        /** @brief Removes a subscriber added by Subscribe, and empties a_Connection. */
+        /** @brief Removes a subscriber added by Subscribe and empties a_Connection; one not subscribed is left as it is. */
         void Unsubscribe( Connection& a_Connection ) { Disconnect( m_OnChanged, a_Connection ); }
 
 

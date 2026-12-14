@@ -119,6 +119,42 @@ TEST_CASE( "InputTextWidget: a theme without a border thickness keeps the field'
     REQUIRE( field->BorderThickness == 3_u );
 }
 
+TEST_CASE( "InputTextWidget: every OnSubmit target gets the submitted text, even if one clears the field", "[Scene][Text]" )
+{
+    FieldFixture     f;
+    InputTextWidget* field = f.Scene.CreateWidget<InputTextWidget>( f.Root->GetLayoutID() );
+    String           sent, logged;
+    Connect( field->OnSubmit, [&]( const String& a_Text ) { sent = a_Text; field->SetText( "" ); } );
+    Connect( field->OnSubmit, [&]( const String& a_Text ) { logged = a_Text; } );
+    f.Frame();
+
+    f.Tap( EButtonID::KeyDown );
+    f.Tap( EButtonID::KeyEnter );
+    f.Type( "hi" );
+    f.Tap( EButtonID::KeyEnter );
+
+    REQUIRE( sent == "hi" );
+    REQUIRE( logged == "hi" );
+    REQUIRE( field->GetText().empty() );
+}
+
+TEST_CASE( "InputTextWidget: an OnSubmit target may reset the scene", "[Scene][Text]" )
+{
+    FieldFixture     f;
+    InputTextWidget* field = f.Scene.CreateWidget<InputTextWidget>( f.Root->GetLayoutID() );
+    int              submits = 0;
+    Connect( field->OnSubmit, [&]( const String& ) { ++submits; f.Scene.Reset(); } );
+    f.Frame();
+
+    f.Tap( EButtonID::KeyDown );
+    f.Tap( EButtonID::KeyEnter );
+    f.Type( "hi" );
+    f.Tap( EButtonID::KeyEnter );
+
+    REQUIRE( submits == 1 );
+    REQUIRE( f.Scene.GetWidget( f.Scene.RootWidget ) == nullptr );
+}
+
 #if RATUI_BACKEND_FREETYPE
 
 TEST_CASE( "InputTextBaseWidget: caret and selection rects follow the shaped text", "[Scene][Text][FreeType]" )

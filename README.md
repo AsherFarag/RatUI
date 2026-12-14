@@ -126,7 +126,14 @@ Collect::UntilTrue handled;
 EmitWith( onKey, handled, event );
 ```
 
-Connecting or disconnecting from inside a target is safe, and a `Connection` is plain data: hand it back to its signal to disconnect, and a stale one is ignored. To use your own function type (an inplace function, say; its call operator must be callable on a const object, so `std::move_only_function` does not fit), add a `RatUICallbackImpl.h` to your include path that defines `RATUI_OVERRIDE_CALLBACK_IMPL` and `CallbackImpl<Signature>` with its `CoreTraits`. To replace `Signal` itself, add a `RatUISignalImpl.h` that defines `RATUI_OVERRIDE_SIGNAL_IMPL`. RatUI's own code only uses `Connect` and `Emit`, so a plain list of callbacks is enough; disconnecting, `EmitWith` and the reentrancy guarantees are only needed if your code uses them. See `Core/Callback.h` and `Core/Signal.h`.
+Connecting or disconnecting from inside a target is safe, and a `Connection` is plain data: hand it back to its signal to disconnect, and a stale one is ignored.
+
+#### Using your own Callback or Signal
+
+- **Callback:** add a `RatUICallbackImpl.h` to your include path that defines `RATUI_OVERRIDE_CALLBACK_IMPL`, a `CallbackImpl<Signature>` template and its `CoreTraits` (`Signature`, `ReturnType`, `IsBound`, `Unbind`, `Invoke`). The template's parameter must be the signature (e.g. `inplace_function<Sig, 64>`). Callbacks are called through a const reference, so `std::move_only_function` does not fit.
+- **Signal:** add a `RatUISignalImpl.h` that defines `RATUI_OVERRIDE_SIGNAL_IMPL`, `SignalImpl<Signature>` with its `CoreTraits`, and `ConnectionImpl` (whatever handle your `Connect` returns). RatUI's own code only needs `Connect( signal, callback )`, which it only gives bound callbacks, and `Emit( signal, args... )`, which must cope with being called again from inside a target. It never connects, disconnects or destroys a signal mid-emit, and never keeps a `Connection`. `Disconnect`, `IsConnected`, `DisconnectAll`, `Size`, `Empty` and `EmitWith` are only compiled where your code uses them.
+
+See `Core/Callback.h` and `Core/Signal.h` for the defaults.
 
 ## Building from Source
 
