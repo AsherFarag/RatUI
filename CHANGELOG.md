@@ -22,9 +22,12 @@ releases may contain breaking API changes.
 - `RatUICallbackImpl.h` and `RatUISignalImpl.h` are included if found, so `RATUI_OVERRIDE_CALLBACK_IMPL` and
   `RATUI_OVERRIDE_SIGNAL_IMPL` can replace the defaults. RatUI's own code only needs `Connect` and `Emit` from a replacement signal;
   the rest (disconnecting, `EmitWith`) is only compiled where it is used.
+- `NineSliceBrush` can draw a region of a texture: `WithTexture` also takes a `TextureView`.
 
 ### Changed
 
+- **Breaking:** `NineSliceBrush::Texture` is a `TextureView` instead of a `TextureHandle`. Read the handle from
+  `Texture.Handle`. `WithTexture( handle )` still draws the whole texture.
 - **Breaking:** `Callback` takes a signature, `Callback<void( int )>` instead of `Callback<int>`.
 - **Breaking:** `ButtonBaseWidget::OnClick`, `InputTextWidget::OnChanged` / `OnSubmit`,
   `ScrollContainerWidget::OnScroll` and `AnimationClip::OnStart` / `OnComplete` / `OnLoop` are `Signal`s. Use
