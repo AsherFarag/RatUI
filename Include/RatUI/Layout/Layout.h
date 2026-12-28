@@ -428,6 +428,17 @@ namespace RatUI
         LayoutNode* PrevSibling() const { return m_PrevSibling; }
         LayoutNode* NextSibling() const { return m_NextSibling; }
 
+        /** @brief Whether this node and everything it is inside is Visible. Reads the styles: layout doesn't resolve what is below a Collapsed node. */
+        bool IsVisibleInTree() const
+        {
+            for ( const LayoutNode* node = this; node; node = node->Parent() )
+            {
+                if ( !Visibility::IsRendered( node->Style.Visibility ) )
+                    return false;
+            }
+            return true;
+        }
+
         /** @brief Sets Layout.Visibility and Layout.HitTestable from this node's style and its parent's resolved values. */
         void ResolveVisibility();
 

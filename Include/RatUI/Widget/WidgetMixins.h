@@ -15,14 +15,20 @@ namespace RatUI
 
     struct PaintEvent
     {
-        DrawList& Drawer;       ///< The draw list to which the widget should add its rendering commands.
-        f32       DeltaSeconds; ///< The time in seconds since the last paint event, useful for animations and time-based effects.
+        DrawList& Drawer; ///< The draw list to which the widget should add its rendering commands.
+    };
+
+    struct UpdateEvent
+    {
+        f32 DeltaSeconds{}; ///< Since the last Scene::Tick.
+        f64 Time{};         ///< The scene's clock: the sum of every Tick's delta.
     };
 
     /**
      * @brief WidgetMixinBase is a base class for all widget mixins. 
      * Mixins are a way to compose additional functionality into widgets, 
      * allowing you to pick and choose which features you want for each widget without needing a complex inheritance hierarchy.
+     * The hooks reach the mixins IWidget is made of (DefaultWidgetMixins), not one added to a widget of your own.
      */
     struct WidgetMixinBase
     {
@@ -46,6 +52,24 @@ namespace RatUI
          * @param a_Node The layout node associated with the widget being painted, providing access to layout information and properties.
          */
         void PostPaint( const PaintEvent&, LayoutNode& ) {}
+
+        /**
+         * @brief Whether this mixin has something to advance each Scene::Tick (e.g. a playing animation).
+         * The widget is updated while any of its mixins does (see IWidget::WantsUpdate). A mixin whose answer turns true
+         * calls RequestUpdates.
+         */
+        bool WantsUpdate() const { return false; }
+
+        /**
+         * @brief Called each Scene::Tick while the widget is updated, hidden or not, before its OnUpdate.
+         * @param a_Node The widget's layout node. Valid on entry: don't keep it across something that may create or destroy widgets.
+         */
+        void Update( const UpdateEvent&, LayoutNode& ) {}
+
+    protected:
+        /** @brief Lists the mixin's widget for updates. A mixin calls RequestUpdates( *this ) when its WantsUpdate() turns true. */
+        template<std::derived_from<WidgetMixinBase> Mixin>
+        static void RequestUpdates( Mixin& a_Mixin ); // Defined in IWidget.h.
     };
 
     /**
@@ -71,6 +95,16 @@ namespace RatUI
         void PostPaint( const PaintEvent& a_Event, LayoutNode& a_Node )
         {
             ( Mixins::PostPaint( a_Event, a_Node ), ... );
+        }
+
+        bool WantsUpdate() const
+        {
+            return ( ... || Mixins::WantsUpdate() );
+        }
+
+        void Update( const UpdateEvent& a_Event, LayoutNode& a_Node )
+        {
+            ( Mixins::Update( a_Event, a_Node ), ... );
         }
     };
 
@@ -107,18 +141,73 @@ namespace RatUI
     };
 
     /**
-     * @brief Adds animation capabilities to a widget.
-     * It maintains an AnimationPlayer instance that is ticked during the PrePaint phase, 
-     * allowing any animations associated with the widget to progress over time.
+     * @brief Adds animation clips to a widget. The widget is updated while a clip is playing, so clips advance on
+     * every Scene::Tick whether the widget is hidden or not, except those with AnimationClip::PauseWhileHidden.
      */
     struct AnimationMixin : WidgetMixinBase
     {
-        AnimationPlayer Animator;
-
-        void PrePaint( const PaintEvent& a_Event, LayoutNode& a_Node )
+        /**
+         * @brief Adds a clip under a_ID, replacing any clip already there.
+         * May be called at any time, including from a clip's callback or a track's setter; a clip added from this
+         * widget's own clips first advances on the next Tick. But don't replace a clip from its own setter, or from a
+         * callback that setter sets off (e.g. by stopping the clip).
+         * @return The clip, valid until it is removed; replacing it keeps its address.
+         */
+        AnimationClip& AddAnimation( StringID a_ID, AnimationClip a_Clip )
         {
-            Animator.Tick( a_Event.DeltaSeconds );
+            m_Animations.AddClip( a_ID, std::move( a_Clip ) );
+            return *m_Animations.TryGetClip( a_ID );
         }
+
+        /** @brief The clip added under a_ID, or null. Valid until the clip is removed; replacing it keeps its address. */
+        AnimationClip* FindAnimation( StringID a_ID ) { return m_Animations.TryGetClip( a_ID ); }
+
+        /** @brief Removes the clip added under a_ID. Not from a clip's callback: stop the clip there instead. */
+        void RemoveAnimation( StringID a_ID ) { m_Animations.RemoveClip( a_ID ); }
+
+        /**
+         * @brief Plays the clip from its start. Does nothing if it is already playing.
+         * Played from the callback of another of this widget's clips, it first advances on the next Tick. On another
+         * widget it may advance in the same Tick, if that widget is updated later.
+         * @param a_RepeatCount How many times to play it. Used only in Repeat mode; 0 counts as 1.
+         */
+        void PlayAnimation( StringID a_ID, u32 a_RepeatCount = 1 )
+        {
+            RequestUpdates( *this ); // First: a clip's OnStart may destroy the widget.
+            m_Animations.Play( a_ID, a_RepeatCount );
+        }
+
+        /**
+         * @brief Plays the clip from its start, even if it is playing. Its OnComplete is not called for the run it cuts short.
+         * @param a_RepeatCount As in PlayAnimation.
+         */
+        void RestartAnimation( StringID a_ID, u32 a_RepeatCount = 1 )
+        {
+            RequestUpdates( *this );
+            m_Animations.Restart( a_ID, a_RepeatCount );
+        }
+
+        void PauseAnimation( StringID a_ID ) { m_Animations.Pause( a_ID ); }
+
+        void ResumeAnimation( StringID a_ID )
+        {
+            RequestUpdates( *this );
+            m_Animations.Resume( a_ID );
+        }
+
+        /** @brief Jumps the clip to its end, calling its OnComplete. */
+        void StopAnimation( StringID a_ID ) { m_Animations.Stop( a_ID ); }
+
+        bool WantsUpdate() const { return m_Animations.IsPlaying(); }
+
+        void Update( const UpdateEvent& a_Event, LayoutNode& a_Node )
+        {
+            const bool hidden = !a_Node.IsVisibleInTree();
+            m_Animations.Tick( a_Event.DeltaSeconds, hidden );
+        }
+
+    private:
+        AnimationPlayer m_Animations;
     };
 
     struct ThemeMixin : WidgetMixinBase

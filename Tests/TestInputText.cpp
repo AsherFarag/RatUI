@@ -46,7 +46,7 @@ namespace
         void Frame()
         {
             Layout();
-            Scene.Render( Drawer, 0.f );
+            Scene.Render( Drawer );
         }
     };
 }

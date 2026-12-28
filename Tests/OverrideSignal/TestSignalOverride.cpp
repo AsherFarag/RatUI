@@ -35,8 +35,10 @@ int main()
     AnimationClip clip;
     clip.WithDuration( 1.f ).WithOnComplete( [&] { ++completed; } ).WithOnStart( {} );
     clip.AddTrack<f32>( 0.f, 1.f, [&]( const f32& a_Value ) { animated = a_Value; } );
-    clip.Play();
-    clip.Tick( 2.f );
+    AnimationPlayer player;
+    player.AddClip( StringID{ "Clip" }, std::move( clip ) );
+    player.Play( StringID{ "Clip" } );
+    player.Tick( 2.f );
     CHECK_THAT( completed == 1 );
     CHECK_THAT( animated == 1.f );
 

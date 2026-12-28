@@ -251,7 +251,7 @@ void Application::Frame()
     ProcessEvents();
 
     const u64 ticks        = SDL_GetTicks64();
-    const f32 deltaSeconds = ( ticks - m_LastTicks ) / 1000.f;
+    const f32 deltaSeconds = std::min( ( ticks - m_LastTicks ) / 1000.f, 0.1f ); // A stall (breakpoint, suspended app) would arrive as one huge step.
     m_LastTicks = ticks;
 
     int width, height;
@@ -261,8 +261,8 @@ void Application::Frame()
     // Update and lay out in Units...
     Scene& scene = m_Example->GetScene();
     m_Example->Update( deltaSeconds );
-    scene.UpdateLayout( { Unit{ width / pixelsPerUnit }, Unit{ height / pixelsPerUnit } } );
     scene.Tick( deltaSeconds );
+    scene.UpdateLayout( { Unit{ width / pixelsPerUnit }, Unit{ height / pixelsPerUnit } } );
 
     // Tell the platform where text is being typed, so it can place the IME's candidate window (in window coordinates).
     if ( const Optional<Rect<Unit>> caret = scene.GetTextInputRect() )
@@ -286,7 +286,7 @@ void Application::Frame()
     m_DrawList->SetDPIScale( pixelsPerUnit );
     m_DrawList->Clear();
     m_DrawList->SetDebugEnabled( m_DebugDraw );
-    scene.Render( *m_DrawList, deltaSeconds );
+    scene.Render( *m_DrawList );
     m_DrawList->Flush( *m_Renderer );
 
     SDL_GL_SwapWindow( m_Window );

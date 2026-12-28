@@ -22,17 +22,21 @@ namespace RatUI
      * ButtonWidget* button = scene.CreateWidget<ButtonWidget>( root->GetLayoutID() );
      *
      * // In your main loop:
-     * scene.Tick( deltaSeconds );
      * scene.DispatchInputEvent( event );
+     * scene.Tick( deltaSeconds );
      * scene.UpdateLayout( { 800_u, 600_u } );
-     * scene.Render( drawList, deltaSeconds );
+     * scene.Render( drawList );
      */
     class Scene
     {
     public:
         Scene() = default;
-        /** @brief Destroys every widget as Reset does, so their callbacks run here: destroy the scene before anything they use. */
-        ~Scene() { Reset(); }
+        /**
+         * @brief Destroys every widget as DestroyWidget does, so their callbacks run here: destroy the scene before anything
+         * they use. Widgets an OnDestroy creates are destroyed too, but an OnDestroy that keeps creating more is cut off
+         * after a few rounds, and the widgets left then get no OnDestroy.
+         */
+        ~Scene();
         Scene( const Scene& ) = delete;
         Scene& operator=( const Scene& ) = delete;
         Scene( Scene&& ) = delete; // Widgets point back at their scene.
@@ -58,6 +62,7 @@ namespace RatUI
          * @brief Updates the layout of all widgets in the scene based on the given available size.
          * Does nothing when no node was marked dirty and the size and safe area are unchanged since the last call.
          * Layout results (ParentRect, SceneRect, ContentSize) are up to date when it returns.
+         * Like Tick and Render, not to be called from a widget's callback: it is where destroyed widgets go.
          * @param a_AvailableSize The total available size for the scene, which is typically the size of the window or rendering area.
          */
         void UpdateLayout( Vec2<Unit> a_AvailableSize );
@@ -81,15 +86,19 @@ namespace RatUI
         void SetSafeArea( const Edges& a_SafeArea ) { m_SafeArea = a_SafeArea; }
         RATUI_NODISCARD const Edges& GetSafeArea() const { return m_SafeArea; }
 
-        /** @brief Advances the input clock and resolves time-based gestures (currently: long-press). Call once per frame. */
+        /**
+         * @brief Advances the scene's clock: resolves time-based gestures (long-press), then advances playing animations
+         * and updates the widgets that asked for it (IWidget::OnUpdate). Call once per frame, after input and before
+         * UpdateLayout, so what an update changes is laid out the same frame. The delta is used as given: clamp it
+         * after a stall (a breakpoint, a suspended app).
+         */
         void Tick( f64 a_DeltaSeconds );
 
         /**
          * @brief Renders the scene by invoking the OnPaint method of the root widget, which recursively renders all child widgets.
          * @param a_DrawList The draw list to which rendering commands should be added.
-         * @param a_DeltaSeconds The time elapsed since the last frame, which can be used for animations or time-based effects during rendering.
          */
-        void Render( DrawList& a_DrawList, f32 a_DeltaSeconds );
+        void Render( DrawList& a_DrawList );
 
         // - Focus Management
 
@@ -251,7 +260,7 @@ namespace RatUI
         template<std::derived_from<IWidget> WidgetType, typename... Args>
         WidgetType* CreateRootWidget( Args&&... a_Args );
 
-        /** @brief Destroys the widget with the specified ID, including its children, at the start of the next UpdateLayout or Render. */
+        /** @brief Destroys the widget with the specified ID, including its children, at the start of the next Tick, UpdateLayout or Render. */
         void DestroyWidget( NodeID a_WidgetID ) { PushBack( m_ToDestroy, a_WidgetID ); }
 
         RATUI_NODISCARD IWidget* GetWidget( NodeID a_ID );
@@ -271,9 +280,10 @@ namespace RatUI
         void ForEachChildWidget( NodeID a_NodeID, Func&& a_Func ) const;
 
         /**
-         * @brief Destroys every widget as DestroyWidget does (OnDestroy, and OnDisengage / OnFocusLost if engaged or focused)
-         * and clears the input state. Widgets an OnDestroy creates are destroyed too, but an OnDestroy that keeps
-         * creating more is cut off after a few rounds, and the widgets left then get no OnDestroy.
+         * @brief Empties the scene, e.g. to build another screen right after. May be called from any widget's callback.
+         * Focus and nav scopes are cleared here. The widgets are destroyed as DestroyWidget does, at the start of the next
+         * Tick, UpdateLayout or Render, so keep what their OnDestroy uses until then. What is created after this call is
+         * kept, also by an OnDestroy. Key bindings and gesture settings (Input.NavMap, Input.Config) stay.
          */
         void Reset();
 
@@ -284,6 +294,8 @@ namespace RatUI
 
         NodePool           m_Layouts{};      ///< Pool of layout nodes representing the hierarchical structure and layout information of widgets in the scene.
         Array<NodeID>      m_ToDestroy;
+        Array<NodeID>      m_Updating;       ///< Widgets that are updated each Tick, in the order they began. A destroyed widget's entry is dropped by the next Tick.
+        bool               m_InCallbacks{ false }; ///< Widgets may be running (inside Tick, UpdateLayout, Render or DispatchInputEvent), so none can be destroyed.
         u64                m_LayoutCount{ 0 };   ///< Layouts run so far.
         ScratchArena       m_LayoutScratch;  ///< Scratch memory for one UpdateLayout.
 		f64                m_ClockSeconds{ 0.0 };
@@ -297,6 +309,12 @@ namespace RatUI
 
         /** @brief Applies a_Reply's requests; a capture request or release applies to a_Pointer. */
         void ApplyReply( const Reply& a_Reply, PointerID a_Pointer = c_MousePointerID );
+
+        /** @brief Lists a_Widget in m_Updating, unless it already is. */
+        void StartUpdating( IWidget& a_Widget );
+
+        /** @brief Updates the widgets in m_Updating, then drops those that are gone or no longer want updates (IWidget::WantsUpdate). */
+        void UpdateWidgets( const UpdateEvent& a_Event );
 
         /** @brief A widget's focus policy or group flag changed: drops the focus and group scope it can no longer hold. */
         void OnFocusTraitsChanged( IWidget& a_Widget );
@@ -389,6 +407,9 @@ namespace RatUI
             if ( !node.Widget->Theme )
                 node.Widget->Theme = DefaultTheme;
         }
+
+        if ( node.Widget->WantsUpdate() )
+            StartUpdating( *node.Widget );
 
         // Call construct after fully initialized and linked into hierarchy, in case widget logic depends on that
         WidgetType& widget = static_cast<WidgetType&>( *node.Widget );

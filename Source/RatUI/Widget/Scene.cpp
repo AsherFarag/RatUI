@@ -1,6 +1,7 @@
 #include <RatUI/Widget/Scene.h>
 
 #include <algorithm>
+#include <utility>
 
 namespace RatUI
 {
@@ -39,6 +40,20 @@ namespace RatUI
             return a_Gesture.IsDown && a_Gesture.PressedWidget == c_InvalidNodeID;
         }
 
+        /** @brief Sets a flag, and puts it back to what it was at the end of the scope. */
+        class ScopedFlag
+        {
+        public:
+            explicit ScopedFlag( bool& a_Flag ) : m_Flag( a_Flag ), m_Previous( std::exchange( a_Flag, true ) ) {}
+            ~ScopedFlag() { m_Flag = m_Previous; }
+            ScopedFlag( const ScopedFlag& ) = delete;
+            ScopedFlag& operator=( const ScopedFlag& ) = delete;
+
+        private:
+            bool& m_Flag;
+            bool  m_Previous;
+        };
+
     } // namespace
 
     // ========================================================================
@@ -47,11 +62,12 @@ namespace RatUI
 
     void Scene::UpdateLayout( Vec2<Unit> a_AvailableSize )
     {
-        CleanupDestroyedWidgets();
-
-        LayoutNode* rootNode = m_Layouts.Get( RootWidget );
-        if ( !rootNode )
+        RATUI_USER_ASSERT( !m_InCallbacks, "Scene::UpdateLayout called from a widget's callback." );
+        if ( m_InCallbacks )
             return;
+
+        const ScopedFlag inCallbacks{ m_InCallbacks };
+        CleanupDestroyedWidgets();
 
         const auto NeedsLayout = [&]
         {
@@ -62,7 +78,8 @@ namespace RatUI
         // which is then laid out again here. Bounded, as content that never settles would loop forever.
         constexpr u32 c_MaxLayoutPasses = 4;
         u32           passes            = 0;
-        while ( passes < c_MaxLayoutPasses && NeedsLayout() )
+        LayoutNode*   rootNode          = m_Layouts.Get( RootWidget );
+        while ( rootNode && passes < c_MaxLayoutPasses && NeedsLayout() )
         {
             ++m_LayoutCount;
             m_LayoutScratch.Reset();
@@ -108,7 +125,12 @@ namespace RatUI
                     }
                 }
             }
+
+            rootNode = m_Layouts.Get( RootWidget ); // A handler may have reset the scene and built a new one.
         }
+
+        if ( !rootNode )
+            return;
 
         if ( m_PendingBringIntoView != c_InvalidNodeID )
         {
@@ -207,6 +229,13 @@ namespace RatUI
 
     void Scene::Tick( f64 a_DeltaSeconds )
     {
+        RATUI_USER_ASSERT( !m_InCallbacks, "Scene::Tick called from a widget's callback." );
+        if ( m_InCallbacks )
+            return;
+
+        const ScopedFlag inCallbacks{ m_InCallbacks };
+        CleanupDestroyedWidgets();
+
         m_ClockSeconds += a_DeltaSeconds;
 
         const f64 now = m_ClockSeconds;
@@ -241,15 +270,55 @@ namespace RatUI
         }
         for ( const PointerID pointerID : finished )
             Erase( Input.PointerStates, pointerID );
+
+        UpdateWidgets( UpdateEvent{ .DeltaSeconds = static_cast<f32>( a_DeltaSeconds ), .Time = m_ClockSeconds } );
     }
 
-    void Scene::Render( DrawList& a_DrawList, f32 a_DeltaSeconds )
+    void Scene::StartUpdating( IWidget& a_Widget )
     {
+        if ( a_Widget.m_InUpdateList )
+            return;
+
+        a_Widget.m_InUpdateList = true;
+        PushBack( m_Updating, a_Widget.GetLayoutID() );
+    }
+
+    void Scene::UpdateWidgets( const UpdateEvent& a_Event )
+    {
+        // Widgets that begin updating during the pass are appended and wait for the next Tick.
+        const size count = Size( m_Updating );
+        for ( size i = 0; i < count; ++i )
+        {
+            if ( IWidget* widget = GetWidget( m_Updating[i] ) )
+                widget->Update( a_Event );
+        }
+
+        // Drop those that are gone or no longer want updates.
+        const auto finished = [&]( NodeID a_ID )
+        {
+            IWidget* widget = GetWidget( a_ID );
+            if ( widget && widget->WantsUpdate() )
+                return false;
+
+            if ( widget )
+                widget->m_InUpdateList = false;
+            return true;
+        };
+        Erase( m_Updating, std::remove_if( Begin( m_Updating ), End( m_Updating ), finished ), End( m_Updating ) );
+    }
+
+    void Scene::Render( DrawList& a_DrawList )
+    {
+        RATUI_USER_ASSERT( !m_InCallbacks, "Scene::Render called from a widget's callback." );
+        if ( m_InCallbacks )
+            return;
+
+        const ScopedFlag inCallbacks{ m_InCallbacks };
         CleanupDestroyedWidgets();
 
         if ( LayoutNode* rootNode = m_Layouts.Get( RootWidget ) )
             if ( rootNode->Widget )
-                rootNode->Widget->Paint( PaintEvent{ a_DrawList, a_DeltaSeconds } );
+                rootNode->Widget->Paint( PaintEvent{ a_DrawList } );
     }
 
     // ========================================================================
@@ -313,7 +382,8 @@ namespace RatUI
         // An engaged widget stays engaged only while it has focus.
         Disengage();
 
-        if ( IWidget* prev = GetWidget( Input.FocusedWidget ) )
+        // Cleared first, so an OnFocusLost that resets the scene isn't called again for it.
+        if ( IWidget* prev = GetWidget( std::exchange( Input.FocusedWidget, c_InvalidNodeID ) ) )
             prev->OnFocusLost( FocusEvent{} );
 
         Input.FocusedWidget = a_Node;
@@ -482,6 +552,9 @@ namespace RatUI
 
     bool Scene::DispatchInputEvent( const InputEvent& a_Event )
     {
+        // May be nested: a widget's callback can send input (e.g. an on-screen keyboard's key).
+        const ScopedFlag inCallbacks{ m_InCallbacks };
+
 		if ( Holds<PointerEvent>( a_Event.Payload ) )
 			return ProcessPointerEvent( Get<PointerEvent>( a_Event.Payload ) );
 
@@ -1126,7 +1199,7 @@ namespace RatUI
 
         const NodeID id = a_Node.ID;
 
-        // Nothing may still refer to it afterwards: a later widget can reuse the NodeID.
+        // Drop what refers to it. (m_Updating keeps its ID until the next Tick; a stale ID resolves to nothing.)
         if ( IWidget* widget = a_Node.Widget.get() )
         {
             if ( Input.EngagedWidget == id )
@@ -1190,6 +1263,19 @@ namespace RatUI
 
     void Scene::Reset()
     {
+        // Queued, not destroyed here: one of the widgets may have called this. What the next screen would inherit goes now.
+        ClearFocus();
+        Clear( Input.NavStack );
+        m_PendingBringIntoView = c_InvalidNodeID;
+
+        m_Layouts.ForEach( [&]( LayoutNode& a_Node ) { if ( !a_Node.Parent() ) DestroyWidget( a_Node.ID ); } );
+        RootWidget = c_InvalidNodeID;
+    }
+
+    Scene::~Scene()
+    {
+        m_InCallbacks = true;
+
         // Destroyed like any other widget, so each gets its OnDestroy. In rounds: the roots are listed first, so those
         // an OnDestroy creates wait for the next round. Bounded, as an OnDestroy that always creates more would never
         // let it end: what is left then goes without its OnDestroy.
@@ -1207,12 +1293,7 @@ namespace RatUI
                     DestroyWidgetImmediately( *node );
         }
 
-        m_Layouts.Clear();
-        RootWidget = c_InvalidNodeID;
-        Input.Reset();
-        Clear( m_ToDestroy );
-        m_LaidOutSize = { Unit{ -1.f }, Unit{ -1.f } };
-        m_PendingBringIntoView = c_InvalidNodeID;
+        m_Layouts.Clear(); // While the rest of the scene is still there for the widgets' destructors.
     }
 
     LayoutNode& Scene::CreateLayoutNode( LayoutStyle a_Style, NodeID a_ParentID )

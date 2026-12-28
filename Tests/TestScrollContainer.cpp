@@ -42,7 +42,7 @@ struct ScrollSceneFixture
     {
         Scene.UpdateLayout( { 400_u, 300_u } );
         Drawer.Clear();
-        Scene.Render( Drawer, 0.f );
+        Scene.Render( Drawer );
     }
 
     void Wheel( Vec2<Unit> a_Position, Vec2<Unit> a_Delta )

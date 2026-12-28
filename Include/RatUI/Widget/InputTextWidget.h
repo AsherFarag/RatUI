@@ -230,11 +230,7 @@ namespace RatUI
             {
                 // A copy, so a target that changes the text (clearing the box) doesn't change what later ones get.
                 const String submitted = m_Utf8;
-                const NodeID id        = GetLayoutID();
-                Scene&       scene     = GetScene();
                 Emit( OnSubmit, submitted );
-                if ( !scene.GetWidget( id ) ) // A target destroyed it (Scene::Reset).
-                    return reply;
                 if ( IsEditing() ) // OnSubmit may have moved focus on.
                     reply.Disengage();
             }

@@ -3,7 +3,10 @@
 #include <RatUI/Widget/PanelWidget.h>
 #include <RatUI/Widget/SliderWidget.h>
 #include <RatUI/Widget/WidgetBuilder.h>
+#include <catch2/generators/catch_generators.hpp>
+#include <string_view>
 #include <type_traits>
+#include <utility>
 
 /**
  * @brief A vertical root panel with two fixed-size buttons that count their clicks.
@@ -1089,11 +1092,11 @@ TEST_CASE( "Scene: a widget under a bare layout node is painted", "[Scene]" )
     scene.CreateWidget<PaintProbe>( inner.ID, paints );
     scene.UpdateLayout( { 400_u, 300_u } );
 
-    scene.Render( drawer, 0.f );
+    scene.Render( drawer );
     REQUIRE( paints == 1 );
 
     outer.Visibility( EVisibility::Hidden );
-    scene.Render( drawer, 0.f );
+    scene.Render( drawer );
     REQUIRE( paints == 1 );
 }
 
@@ -1458,7 +1461,7 @@ TEST_CASE( "Input: IsKeyboardButton is true for keys only", "[Scene]" )
     REQUIRE_FALSE( IsKeyboardButton( EButtonID::GamepadA ) );
 }
 
-TEST_CASE( "Scene: Reset and the destructor give every widget its OnDestroy", "[Scene]" )
+TEST_CASE( "Scene: Reset gives every widget its OnDestroy at the next layout, the destructor at once", "[Scene]" )
 {
     ProbeCounts counts;
     {
@@ -1467,10 +1470,13 @@ TEST_CASE( "Scene: Reset and the destructor give every widget its OnDestroy", "[
         scene.CreateWidget<ProbeWidget>( root->GetLayoutID(), counts );
 
         scene.Reset();
-        REQUIRE( counts.Destroyed == 2 );
+        REQUIRE( counts.Destroyed == 0 );
         REQUIRE( scene.GetWidget( scene.RootWidget ) == nullptr );
 
         scene.CreateRootWidget<ProbeWidget>( counts );
+        scene.UpdateLayout( { 400_u, 300_u } );
+        REQUIRE( counts.Destroyed == 2 );
+        REQUIRE( scene.GetWidget( scene.RootWidget ) != nullptr );
     }
     REQUIRE( counts.Destroyed == 3 );
 }
@@ -1484,19 +1490,32 @@ namespace
     };
 }
 
-TEST_CASE( "Scene: a widget an OnDestroy creates during Reset gets its OnDestroy too", "[Scene]" )
+TEST_CASE( "Scene: a widget an OnDestroy creates while the scene is destroyed gets its OnDestroy too", "[Scene]" )
 {
-    ProbeCounts  counts;
-    RatUI::Scene scene;
-    // Slot 0 is freed first, so the widget SpawnOnDestroy creates reuses a slot Reset has already passed.
-    scene.CreateWidget<PanelWidget>( c_InvalidNodeID );
-    scene.CreateRootWidget<SpawnOnDestroy>()->Counts = &counts;
-
-    scene.Reset();
+    ProbeCounts counts;
+    {
+        RatUI::Scene scene;
+        // Slot 0 is freed first, so the widget SpawnOnDestroy creates reuses a slot the destructor has already passed.
+        scene.CreateWidget<PanelWidget>( c_InvalidNodeID );
+        scene.CreateRootWidget<SpawnOnDestroy>()->Counts = &counts;
+    }
     REQUIRE( counts.Destroyed == 1 );
 }
 
-TEST_CASE( "Scene: Reset ends when an OnDestroy always creates another widget", "[Scene]" )
+TEST_CASE( "Scene: a widget an OnDestroy creates after Reset is kept", "[Scene]" )
+{
+    ProbeCounts  counts;
+    RatUI::Scene scene;
+    scene.CreateRootWidget<SpawnOnDestroy>()->Counts = &counts;
+
+    scene.Reset();
+    scene.UpdateLayout( { 400_u, 300_u } );
+    scene.UpdateLayout( { 400_u, 300_u } );
+    REQUIRE( counts.Destroyed == 0 );
+    REQUIRE( scene.GetWidget<ProbeWidget>( scene.RootWidget ) != nullptr );
+}
+
+TEST_CASE( "Scene: the destructor ends when an OnDestroy always creates another widget", "[Scene]" )
 {
     struct Respawning : IWidget
     {
@@ -1513,10 +1532,8 @@ TEST_CASE( "Scene: Reset ends when an OnDestroy always creates another widget", 
     {
         RatUI::Scene scene;
         scene.CreateRootWidget<Respawning>()->Destroyed = &destroyed;
-        scene.Reset();
-        REQUIRE( destroyed > 1 );
-        REQUIRE( scene.GetWidget( scene.RootWidget ) == nullptr );
     }
+    REQUIRE( destroyed > 1 );
 }
 
 TEST_CASE( "Scene: an OnDestroy that creates a widget inside itself gets that widget destroyed too", "[Scene]" )
@@ -1531,10 +1548,11 @@ TEST_CASE( "Scene: an OnDestroy that creates a widget inside itself gets that wi
     RatUI::Scene scene;
     scene.CreateRootWidget<Nesting>()->Counts = &counts;
     scene.Reset();
+    scene.UpdateLayout( { 400_u, 300_u } );
     REQUIRE( counts.Destroyed == 1 );
 }
 
-TEST_CASE( "Scene: Reset ends when an OnDestroy creates several widgets", "[Scene]" )
+TEST_CASE( "Scene: the destructor ends when an OnDestroy creates several widgets", "[Scene]" )
 {
     struct Spawning : IWidget
     {
@@ -1551,7 +1569,162 @@ TEST_CASE( "Scene: Reset ends when an OnDestroy creates several widgets", "[Scen
     {
         RatUI::Scene scene;
         scene.CreateRootWidget<Spawning>()->Destroyed = &destroyed;
-        scene.Reset();
-        REQUIRE( destroyed == 255 ); // 1 + 2 + 4 + ... over 8 rounds.
     }
+    REQUIRE( destroyed == 255 ); // 1 + 2 + 4 + ... over 8 rounds.
+}
+
+namespace
+{
+    /** @brief Runs Action, once, from the callback called Trigger. */
+    struct TriggerProbe : ProbeWidget
+    {
+        const char*      Trigger;
+        Callback<void()> Action;
+
+        TriggerProbe( ProbeCounts& a_Counts, const char* a_Trigger, Callback<void()> a_Action )
+            : ProbeWidget( a_Counts, WidgetTraits{ .Focus = EFocusPolicy::All, .Interactable = true } )
+            , Trigger( a_Trigger )
+            , Action( std::move( a_Action ) )
+        {}
+
+        void Fire( std::string_view a_Name )
+        {
+            if ( a_Name == Trigger && IsBound( Action ) )
+                Invoke( std::exchange( Action, {} ) );
+        }
+
+        Reply OnPointerEnter( const PointerEvent& ) override { Fire( "OnPointerEnter" ); return Reply::Handled(); }
+        Reply OnPointerExit( const PointerEvent& ) override { Fire( "OnPointerExit" ); return Reply::Handled(); }
+        Reply OnButtonPressed( const ButtonEvent& ) override { Fire( "OnButtonPressed" ); return Reply::Handled(); }
+        Reply OnButtonReleased( const ButtonEvent& ) override { Fire( "OnButtonReleased" ); return Reply::Handled(); }
+        Reply OnPress( const PressEvent& ) override { Fire( "OnPress" ); return Reply::Handled(); }
+        Reply OnDragStart( const DragEvent& ) override { Fire( "OnDragStart" ); return Reply::Handled(); }
+        Reply OnDragMove( const DragEvent& ) override { Fire( "OnDragMove" ); return Reply::Handled(); }
+        Reply OnDragEnd( const DragEvent& ) override { Fire( "OnDragEnd" ); return Reply::Handled(); }
+        void OnFocusLost( const FocusEvent& a_Event ) override { ProbeWidget::OnFocusLost( a_Event ); Fire( "OnFocusLost" ); }
+        void OnDestroy() override { ProbeWidget::OnDestroy(); Fire( "OnDestroy" ); }
+    };
+}
+
+TEST_CASE( "Scene: any input callback can reset the scene and build a new one", "[Scene]" )
+{
+    const char* trigger = GENERATE( "OnPointerEnter", "OnPointerExit", "OnButtonPressed", "OnButtonReleased", "OnPress",
+                                    "OnDragStart", "OnDragMove", "OnDragEnd" );
+    CAPTURE( trigger );
+
+    ProbeCounts         old, fresh;
+    int                 destroyedInside = -1;
+    PointerOwnerFixture f;
+    TriggerProbe*       probe = f.Scene.CreateWidget<TriggerProbe>( f.Scene.RootWidget, old, trigger, [&]
+    {
+        f.Scene.Reset();
+        f.Scene.CreateRootWidget<ProbeWidget>( fresh );
+        destroyedInside = old.Destroyed;
+    } );
+    probe->GetLayout().FixedWidth( 100_u ).FixedHeight( 40_u );
+    f.Scene.UpdateLayout( { 400_u, 300_u } );
+
+    const Vec2<Unit> onProbe{ 20_u, 130_u };
+    f.Move( onProbe );
+    f.Button( onProbe, true );
+    f.Button( onProbe, false );
+    f.Button( onProbe, true );
+    f.Move( { 80_u, 130_u } );
+    f.Move( { 90_u, 130_u } );
+    f.Button( { 90_u, 130_u }, false );
+    f.Move( f.c_Outside );
+    REQUIRE( destroyedInside == 0 );
+
+    f.Scene.UpdateLayout( { 400_u, 300_u } );
+    REQUIRE( old.Destroyed == 1 );
+    REQUIRE( fresh.Destroyed == 0 );
+    REQUIRE( f.Scene.GetWidget<ProbeWidget>( f.Scene.RootWidget ) != nullptr );
+}
+
+TEST_CASE( "Scene: a geometry handler can reset the scene, and the new one is laid out by the same UpdateLayout", "[Scene]" )
+{
+    ProbeCounts  old, fresh;
+    RatUI::Scene scene;
+    PanelWidget* root = scene.CreateRootWidget<PanelWidget>();
+    int          resets = 0;
+    for ( int i = 0; i < 2; ++i )
+    {
+        ProbeWidget* probe = scene.CreateWidget<ProbeWidget>( root->GetLayoutID(), old );
+        probe->GetLayout().NotifyGeometry = true;
+        probe->OnGeometry = [&]( const GeometryEvent& )
+        {
+            if ( ++resets > 1 )
+                return;
+            scene.Reset();
+            scene.CreateRootWidget<ProbeWidget>( fresh );
+        };
+    }
+
+    scene.UpdateLayout( { 400_u, 300_u } );
+    REQUIRE( resets == 2 ); // The second is still told.
+    REQUIRE( old.Destroyed == 0 );
+    REQUIRE_RECT( scene.GetLayoutNode( scene.RootWidget )->Layout.SceneRect, 0.f, 0.f, 400.f, 300.f );
+    REQUIRE_FALSE( scene.IsLayoutPending() );
+
+    scene.UpdateLayout( { 400_u, 300_u } );
+    REQUIRE( old.Destroyed == 2 );
+    REQUIRE( fresh.Destroyed == 0 );
+}
+
+TEST_CASE( "Scene: Reset from OnFocusLost or OnDestroy runs it once", "[Scene]" )
+{
+    ProbeCounts  counts;
+    RatUI::Scene scene;
+    int          fired = 0;
+    const auto   reset = [&] { ++fired; scene.Reset(); };
+
+    SECTION( "OnFocusLost" )
+    {
+        scene.SetFocus( scene.CreateRootWidget<TriggerProbe>( counts, "OnFocusLost", reset )->GetLayoutID() );
+        scene.ClearFocus();
+        REQUIRE( counts.FocusLost == 1 );
+    }
+    SECTION( "OnFocusLost of a widget being destroyed" )
+    {
+        const NodeID id = scene.CreateRootWidget<TriggerProbe>( counts, "OnFocusLost", reset )->GetLayoutID();
+        scene.SetFocus( id );
+        scene.DestroyWidget( id );
+    }
+    SECTION( "OnDestroy" )
+    {
+        scene.DestroyWidget( scene.CreateRootWidget<TriggerProbe>( counts, "OnDestroy", reset )->GetLayoutID() );
+    }
+
+    scene.UpdateLayout( { 400_u, 300_u } );
+    REQUIRE( fired == 1 );
+    REQUIRE( counts.Destroyed == 1 );
+}
+
+TEST_CASE( "Scene: after Reset, focus and nav scopes are the new scene's; key bindings and gesture settings stay", "[Scene]" )
+{
+    ProbeCounts        counts;
+    const WidgetTraits focusable{ .Focus = EFocusPolicy::All };
+    RatUI::Scene       scene;
+    scene.Input.NavMap.BindDefaultDesktop();
+    scene.Input.Config.LongPressSeconds = 3.0;
+
+    ProbeWidget* old = scene.CreateWidget<ProbeWidget>( scene.CreateRootWidget<PanelWidget>()->GetLayoutID(), counts, focusable );
+    scene.PushNavScope( scene.RootWidget );
+    scene.SetFocus( old->GetLayoutID() );
+
+    scene.Reset();
+    REQUIRE( counts.FocusLost == 1 );
+    REQUIRE( scene.GetFocusedNode() == c_InvalidNodeID );
+
+    PanelWidget* group = scene.CreateWidget<PanelWidget>( scene.CreateRootWidget<PanelWidget>()->GetLayoutID() );
+    group->SetNavGroup( true );
+    ProbeWidget* fresh = scene.CreateWidget<ProbeWidget>( group->GetLayoutID(), counts, focusable );
+    scene.SetFocus( fresh->GetLayoutID() );
+    scene.UpdateLayout( { 400_u, 300_u } );
+
+    REQUIRE( scene.GetFocusedNode() == fresh->GetLayoutID() );
+    REQUIRE( scene.GetCurrentNavScope() == group->GetLayoutID() );
+    REQUIRE( counts.FocusLost == 1 );
+    REQUIRE( scene.Input.NavMap.Resolve( EButtonID::KeyEnter ) != ENavAction::None );
+    REQUIRE( scene.Input.Config.LongPressSeconds == 3.0 );
 }

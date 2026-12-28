@@ -23,6 +23,19 @@ releases may contain breaking API changes.
   `RATUI_OVERRIDE_SIGNAL_IMPL` can replace the defaults. RatUI's own code only needs `Connect` and `Emit` from a replacement signal;
   the rest (disconnecting, `EmitWith`) is only compiled where it is used.
 - `NineSliceBrush` can draw a region of a texture: `WithTexture` also takes a `TextureView`.
+- Widget updates: `IWidget::OnUpdate( const UpdateEvent& )` is called from `Scene::Tick` for widgets that ask for it with
+  `WidgetTraits::Update` or `IWidget::SetUpdateMode` (`EUpdateMode::Never`, `WhenVisible`, `Always`). Other widgets cost nothing.
+- `AnimationMixin` (so every widget) has `AddAnimation`, `FindAnimation`, `RemoveAnimation`, `PlayAnimation`,
+  `PauseAnimation`, `ResumeAnimation` and `StopAnimation`.
+- `RestartAnimation` (and `AnimationPlayer::Restart`) plays a clip from its start even if it is playing, without calling
+  `OnComplete` for the run it cuts short.
+- `AnimationClip::PauseWhileHidden` / `WithPauseWhileHidden` holds a clip still while its widget is hidden, e.g. for an
+  endless spinner. Off by default.
+- RatUI's own mixins (`DefaultWidgetMixins`) can be updated: `WidgetMixinBase::WantsUpdate`, `Update` and
+  `RequestUpdates`. A mixin added to a widget of your own can't: use `OnUpdate`.
+- `IWidget::WantsUpdate` tells whether a widget asks for updates (a hidden `WhenVisible` widget does, but gets no
+  `OnUpdate`).
+- `LayoutNode::IsVisibleInTree` tells whether a node and everything it is inside is visible.
 
 ### Changed
 
@@ -42,6 +55,23 @@ releases may contain breaking API changes.
 - **Breaking:** layout scratch memory grows on demand. `Scene::SetLayoutScratchSize` and `BumpAllocator` are removed, and
   `LayoutContext::Allocator` is a `ScratchArena&`.
 - **Breaking:** `LinearAggregate` and `LayoutResult::CachedLinear` are removed.
+- **Breaking:** animations advance in `Scene::Tick` instead of during paint, so they keep playing while a widget is
+  hidden or scrolled out of view. `Scene::Render` no longer takes a delta time and `PaintEvent::DeltaSeconds` is removed.
+- **Breaking:** a widget's clips are reached through those functions (`widget->PlayAnimation( id )`) instead of the `Animator` member,
+  and `AnimationClip` is played through an `AnimationPlayer` rather than directly.
+- Call `Scene::Tick` before `Scene::UpdateLayout`, so what an update or animation changes is laid out the same frame.
+- **Breaking:** `Scene::Reset` destroys the widgets at the start of the next `Tick`, `UpdateLayout` or `Render` instead of
+  at once, so it may be called from any widget's callback. Keep what their `OnDestroy` uses until then. It clears focus
+  and nav scopes at once, and keeps `Input.NavMap` and `Input.Config`, which it used to clear. Only the scene's destructor
+  destroys at once.
+- `Scene::Tick`, `UpdateLayout` and `Render` assert when called from a widget's callback, and do nothing without asserts:
+  they destroy widgets, which could be the one running.
+- `Scene::DestroyWidget` also takes effect at the next `Tick`, not only at the next `UpdateLayout` or `Render`.
+- `AnimationPlayer::AddClip` and `AddAnimation` replace a clip that has the same ID.
+- A widget's clips tick in the order they were added.
+- `AddAnimation` and `AnimationPlayer::AddClip` may be called at any time, including from a clip's callback or a track's
+  setter. A clip added or played from the callback of another of the widget's clips first advances on the next `Tick`. A
+  track's setter must not remove or replace its own clip.
 - CMake collects the library's sources itself.
 
 ### Fixed
@@ -50,10 +80,19 @@ releases may contain breaking API changes.
   (`HasValue`/`Value`, `FindValue`, `Erase`, `Clear`, `Begin`/`End`, `PushBack`), so they build with containers set in
   `RatUIContainerImpl.h` that have no std member functions.
 - A percent child's `SizeConstraints` count when a row or column shares out its leftover space.
-- A widget callback that creates a widget during `Scene::Reset()` no longer breaks the reset.
+- A widget callback that creates a widget while the scene is destroyed no longer breaks it.
+- `Scene::Reset` from an input, geometry or scroll callback (e.g. `OnPress`) no longer uses freed memory.
 - `InputTextWidget` keeps its own `BorderThickness` (0 included) under a theme that has no `ButtonBorderThickness`, such as
   one of only a font. It used to get a border of at least 1 from any theme.
 - `Invoke` deduces its signature from the callback alone, so it accepts lvalue arguments.
+- `AnimationClip::Delay` takes effect. It used to be ignored.
+- Playing a clip that is already playing leaves its repeat count alone.
+- Looping clips carry the time a frame runs past the end of a cycle into the next one, so they don't drift.
+- A clip with a zero duration ends on its end value instead of its start value.
+- A track's setter that stops its clip while the clip is starting leaves every track on its end value, and the clip
+  completes without `OnStart`. One that plays or restarts its clip leaves every track on its start value.
+- `EaseOutElastic` starts at 0 and overshoots by about a third. It used to jump to about -1.1 and overshoot twice as far.
+- A widget with no clips no longer allocates for them.
 
 ## [0.2.1] - 2026-11-29
 
