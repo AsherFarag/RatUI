@@ -26,6 +26,16 @@ namespace
     constexpr f32 c_MinLayoutWidth  = 480.f;
     constexpr f32 c_MinLayoutHeight = 700.f;
 
+    /** @brief A file's bytes, or none if it can't be read. Unlike FreeType's, SDL's paths are UTF-8 on Windows too. */
+    Array<u8> ReadFile( const std::string& a_Path )
+    {
+        size_t    length = 0;
+        void*     data   = SDL_LoadFile( a_Path.c_str(), &length );
+        Array<u8> bytes( static_cast<const u8*>( data ), static_cast<const u8*>( data ) + length );
+        SDL_free( data );
+        return bytes;
+    }
+
     // -------------------------------------------------------------------------
     // SDL -> RatUI conversions
     // -------------------------------------------------------------------------
@@ -212,8 +222,8 @@ bool Application::Initialize()
     }
 
     m_FontCache = MakeUnique<FreeType::FontCache>();
-    m_FontCache->RegisterFontHandle( Fonts::Roboto,    fontDir + "Roboto-Medium.ttf" );
-    m_FontCache->RegisterFontHandle( Fonts::Minecraft, fontDir + "Minecraft.ttf" );
+    m_FontCache->RegisterFontHandle( Fonts::Roboto,    ReadFile( fontDir + "Roboto-Medium.ttf" ) );
+    m_FontCache->RegisterFontHandle( Fonts::Minecraft, ReadFile( fontDir + "Minecraft.ttf" ) );
     if ( !m_FontCache->GetOrLoadFont( Fonts::Roboto ) || !m_FontCache->GetOrLoadFont( Fonts::Minecraft ) )
     {
         SDL_SetError( "could not load the fonts in %s", fontDir.c_str() );

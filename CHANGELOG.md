@@ -36,6 +36,8 @@ releases may contain breaking API changes.
 - `IWidget::WantsUpdate` tells whether a widget asks for updates (a hidden `WhenVisible` widget does, but gets no
   `OnUpdate`).
 - `LayoutNode::IsVisibleInTree` tells whether a node and everything it is inside is visible.
+- `FreeType::FontCache::RegisterFontHandle` also takes the bytes of a font file, so the file isn't kept open (Windows
+  can't write to one that is) and fonts can come from an archive.
 
 ### Changed
 
@@ -73,6 +75,8 @@ releases may contain breaking API changes.
   setter. A clip added or played from the callback of another of the widget's clips first advances on the next `Tick`. A
   track's setter must not remove or replace its own clip.
 - CMake collects the library's sources itself.
+- A `FontHandle` keeps its font for good: `FreeType::FontCache::RegisterFontHandle` returns false if the handle is already
+  registered. For another font, register another handle.
 
 ### Fixed
 
@@ -81,6 +85,7 @@ releases may contain breaking API changes.
   `RatUIContainerImpl.h` that have no std member functions.
 - A percent child's `SizeConstraints` count when a row or column shares out its leftover space.
 - A widget callback that creates a widget while the scene is destroyed no longer breaks it.
+- `Scene::SetFocus` no longer overrides focus that an `OnFocusLost` moved, or focuses a widget of a scene that one reset.
 - `Scene::Reset` from an input, geometry or scroll callback (e.g. `OnPress`) no longer uses freed memory.
 - `InputTextWidget` keeps its own `BorderThickness` (0 included) under a theme that has no `ButtonBorderThickness`, such as
   one of only a font. It used to get a border of at least 1 from any theme.

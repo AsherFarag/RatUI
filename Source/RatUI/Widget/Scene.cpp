@@ -386,6 +386,10 @@ namespace RatUI
         if ( IWidget* prev = GetWidget( std::exchange( Input.FocusedWidget, c_InvalidNodeID ) ) )
             prev->OnFocusLost( FocusEvent{} );
 
+        // A callback moved focus itself, or a_Node is going away, e.g. because one reset the scene.
+        if ( Input.FocusedWidget != c_InvalidNodeID || IsQueuedForDestruction( a_Node ) )
+            return;
+
         Input.FocusedWidget = a_Node;
         SyncNavScopes( a_Node );
 
@@ -1247,6 +1251,16 @@ namespace RatUI
             Input.Wheel = {};
 
         m_Layouts.Deallocate( id );
+    }
+
+    bool Scene::IsQueuedForDestruction( NodeID a_Node ) const
+    {
+        for ( const LayoutNode* node = m_Layouts.Get( a_Node ); node; node = node->Parent() )
+        {
+            if ( std::find( Begin( m_ToDestroy ), End( m_ToDestroy ), node->ID ) != End( m_ToDestroy ) )
+                return true;
+        }
+        return false;
     }
 
     void Scene::CleanupDestroyedWidgets()

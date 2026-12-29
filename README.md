@@ -95,12 +95,12 @@ if ( !scene.DispatchInputEvent( event ) )
 {
     // The UI didn't use it: it is your game's.
 }
+scene.Tick( deltaSeconds ); // Before layout, so what it changes is laid out this frame.
 scene.UpdateLayout( { Unit{ (f32)width }, Unit{ (f32)height } } );
-scene.Tick( deltaSeconds );
 
 renderer.SetViewport( width, height );
 drawList.Clear();
-scene.Render( drawList, deltaSeconds );
+scene.Render( drawList );
 drawList.Flush( renderer );
 ```
 

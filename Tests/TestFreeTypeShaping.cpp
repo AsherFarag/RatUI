@@ -5,12 +5,75 @@
 #include <RatUI/Backends/FreeType/FontCache.h>
 #include <RatUI/Backends/FreeType/TextMetrics.h>
 #include <filesystem>
+#include <fstream>
 
 #ifndef RATUI_SOURCE_DIR
     #error "RATUI_SOURCE_DIR is set by Tests/CMakeLists.txt."
 #endif
 
 using namespace RatUI;
+
+namespace
+{
+    std::filesystem::path FontPath( const char* a_File )
+    {
+        return std::filesystem::path( RATUI_SOURCE_DIR ) / "Examples/Resources/Fonts" / a_File;
+    }
+
+    Array<u8> ReadBytes( const std::filesystem::path& a_Path )
+    {
+        Array<u8> bytes( static_cast<size>( std::filesystem::file_size( a_Path ) ) );
+        std::ifstream( a_Path, std::ios::binary ).read( reinterpret_cast<char*>( Data( bytes ) ), static_cast<std::streamsize>( Size( bytes ) ) );
+        return bytes;
+    }
+
+    /** @brief How wide a word is in font 1 of @p a_Cache; 0 if it has none. */
+    f32 WordWidth( FreeType::FontCache& a_Cache )
+    {
+        FreeType::TextMetrics metrics{ a_Cache };
+        TextLayoutStyle style{};
+        style.Font = FontHandle{ 1 };
+        style.Size = 16_u;
+        const Optional<PreparedText> prepared = metrics.Prepare( "Wide words", style );
+        if ( !prepared )
+            return 0.f;
+        const Optional<ShapedText> shaped = metrics.Shape( *prepared, style );
+        return shaped ? shaped->Lines[0].Width.ToFloat() : 0.f;
+    }
+}
+
+TEST_CASE( "FreeType fonts: a font registered by its bytes draws as its file does", "[Text][FreeType]" )
+{
+    FreeType::FontCache fromFile;
+    REQUIRE( fromFile.RegisterFontHandle( FontHandle{ 1 }, FontPath( "Roboto-Medium.ttf" ).string() ) );
+    const f32 width = WordWidth( fromFile );
+    REQUIRE( width > 0.f );
+
+    FreeType::FontCache cache;
+    CHECK_FALSE( cache.RegisterFontHandle( FontHandle{ 1 }, Array<u8>{} ) );
+    REQUIRE( cache.RegisterFontHandle( FontHandle{ 1 }, ReadBytes( FontPath( "Roboto-Medium.ttf" ) ) ) );
+    CHECK( WordWidth( cache ) == width );
+    cache.Evict( FontHandle{ 1 } );
+    CHECK( WordWidth( cache ) == width ); // Loaded again from the bytes it kept.
+
+    FreeType::FontCache moved = std::move( cache );
+    CHECK( WordWidth( moved ) == width );
+}
+
+TEST_CASE( "FreeType fonts: a handle keeps the font it was registered with", "[Text][FreeType]" )
+{
+    FreeType::FontCache cache;
+    REQUIRE( cache.RegisterFontHandle( FontHandle{ 1 }, FontPath( "Roboto-Medium.ttf" ).string() ) );
+    CHECK_FALSE( cache.RegisterFontHandle( FontHandle{ 1 }, FontPath( "Minecraft.ttf" ).string() ) ); // Not loaded yet, but taken.
+    const f32 width = WordWidth( cache );
+    REQUIRE( width > 0.f );
+
+    CHECK_FALSE( cache.RegisterFontHandle( FontHandle{ 1 }, ReadBytes( FontPath( "Minecraft.ttf" ) ) ) );
+    cache.Evict( FontHandle{ 1 } );
+    CHECK( WordWidth( cache ) == width );
+
+    REQUIRE( cache.RegisterFontHandle( FontHandle{ 2 }, FontPath( "Minecraft.ttf" ).string() ) );
+}
 
 TEST_CASE( "FreeType shaping: blank lines have no glyphs", "[Text][FreeType]" )
 {

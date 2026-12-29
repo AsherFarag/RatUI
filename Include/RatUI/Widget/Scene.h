@@ -114,7 +114,10 @@ namespace RatUI
             return Input.FocusedWidget == a_Node && Input.InputMode == EInputMode::Navigation;
         }
 
-        /** @brief Sets the focus to the specified widget, if it is focusable. Fires OnFocusLost/OnFocusReceived. */
+        /**
+         * @brief Sets the focus to the specified widget, if it is focusable. Fires OnFocusLost/OnFocusReceived.
+         * An OnFocusLost that focuses another widget, or resets the scene, has the last word.
+         */
         void SetFocus( NodeID a_Node );
 
         /** @brief Clears the focus from the current focused widget. */
@@ -376,6 +379,9 @@ namespace RatUI
          * inside groups are collected instead of the groups, except a_Keep, the group focus is on.
          */
         void CollectNavTargets( const LayoutNode& a_Scope, Array<const LayoutNode*>& a_Out, bool a_IntoGroups = false, NodeID a_Keep = c_InvalidNodeID ) const;
+
+        /** @brief Whether a_Node or something it is inside is queued for destruction. */
+        bool IsQueuedForDestruction( NodeID a_Node ) const;
 
         void DestroyWidgetImmediately( LayoutNode& a_Node );
         void CleanupDestroyedWidgets();

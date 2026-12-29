@@ -1671,6 +1671,45 @@ TEST_CASE( "Scene: a geometry handler can reset the scene, and the new one is la
     REQUIRE( fresh.Destroyed == 0 );
 }
 
+TEST_CASE( "Scene: focus an OnFocusLost moves isn't overridden by the SetFocus that called it", "[Scene]" )
+{
+    ProbeCounts        old, fresh;
+    const WidgetTraits focusable{ .Focus = EFocusPolicy::All };
+    RatUI::Scene       scene;
+    const NodeID       root    = scene.CreateRootWidget<PanelWidget>()->GetLayoutID();
+    const NodeID       target  = scene.CreateWidget<ProbeWidget>( root, old, focusable )->GetLayoutID();
+    NodeID             focused = c_InvalidNodeID;
+    Callback<void()>   action;
+
+    SECTION( "to another widget" )
+    {
+        focused = scene.CreateWidget<ProbeWidget>( root, fresh, focusable )->GetLayoutID();
+        action  = [&] { scene.SetFocus( focused ); };
+    }
+    SECTION( "to a widget of a new scene" )
+    {
+        action = [&]
+        {
+            scene.Reset();
+            focused = scene.CreateRootWidget<ProbeWidget>( fresh, focusable )->GetLayoutID();
+            scene.SetFocus( focused );
+        };
+    }
+    SECTION( "to nothing, by a reset" )
+    {
+        action = [&] { scene.Reset(); };
+    }
+
+    scene.SetFocus( scene.CreateWidget<TriggerProbe>( root, old, "OnFocusLost", action )->GetLayoutID() );
+    scene.SetFocus( target );
+    REQUIRE( scene.GetFocusedNode() == focused );
+
+    scene.UpdateLayout( { 400_u, 300_u } );
+    REQUIRE( scene.GetFocusedNode() == focused );
+    REQUIRE( old.FocusLost == 1 );
+    REQUIRE( fresh.FocusLost == 0 );
+}
+
 TEST_CASE( "Scene: Reset from OnFocusLost or OnDestroy runs it once", "[Scene]" )
 {
     ProbeCounts  counts;
