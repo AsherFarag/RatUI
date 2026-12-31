@@ -75,11 +75,13 @@
     {
       "name": "tests",
       "configurePreset": "tests",
+      "configuration": "Debug",
       "output": { "outputOnFailure": true }
     },
     {
       "name": "dev",
       "configurePreset": "dev",
+      "configuration": "Debug",
       "output": { "outputOnFailure": true }
     }
   ]
