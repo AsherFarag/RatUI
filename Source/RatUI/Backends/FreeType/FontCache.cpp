@@ -105,7 +105,7 @@ namespace RatUI::FreeType
     FontCache::~FontCache()
     {
         ::RatUI::Clear( m_Cache );
-        ::RatUI::Clear( m_HandleToPath );
+        ::RatUI::Clear( m_Sources );
         if ( m_Library )
             FT_Done_FreeType( m_Library );
     }
@@ -113,7 +113,7 @@ namespace RatUI::FreeType
     FontCache::FontCache( FontCache&& a_Other ) noexcept
         : m_Library( std::exchange( a_Other.m_Library, nullptr ) )
         , m_Cache( std::move( a_Other.m_Cache ) )
-        , m_HandleToPath( std::move( a_Other.m_HandleToPath ) )
+        , m_Sources( std::move( a_Other.m_Sources ) )
     {}
 
     FontCache& FontCache::operator=( FontCache&& a_Other ) noexcept
@@ -122,23 +122,24 @@ namespace RatUI::FreeType
             return *this;
 
         ::RatUI::Clear( m_Cache );
-        ::RatUI::Clear( m_HandleToPath );
+        ::RatUI::Clear( m_Sources );
         if ( m_Library )
             FT_Done_FreeType( m_Library );
 
         m_Library = std::exchange( a_Other.m_Library, nullptr );
         m_Cache = std::move( a_Other.m_Cache );
-        m_HandleToPath = std::move( a_Other.m_HandleToPath );
+        m_Sources = std::move( a_Other.m_Sources );
         return *this;
     }
 
     bool FontCache::RegisterFontHandle( FontHandle a_Handle, String a_FilePath )
     {
-        if ( !a_Handle.IsValid() || Empty( a_FilePath ) )
-            return false;
+        return a_Handle.IsValid() && !Empty( a_FilePath ) && Emplace( m_Sources, a_Handle, std::move( a_FilePath ) ).second;
+    }
 
-        m_HandleToPath[a_Handle] = std::move( a_FilePath );
-        return true;
+    bool FontCache::RegisterFontHandle( FontHandle a_Handle, Array<u8> a_FileData )
+    {
+        return a_Handle.IsValid() && !Empty( a_FileData ) && Emplace( m_Sources, a_Handle, std::move( a_FileData ) ).second;
     }
 
     Font* FontCache::GetFont( FontHandle a_Handle )
@@ -154,11 +155,13 @@ namespace RatUI::FreeType
         if ( Font* cachedFont = GetFont( a_Handle ) )
             return cachedFont;
 
-        const String* filePath = FindValue( m_HandleToPath, a_Handle );
-        if ( !filePath )
+        const FontData* source = FindValue( m_Sources, a_Handle );
+        if ( !source )
             return nullptr;
 
-        auto fontOpt = Font::LoadFromFile( m_Library, CStr( *filePath ) );
+        const Array<u8>* bytes = Holds<Array<u8>>( *source ) ? &Get<Array<u8>>( *source ) : nullptr;
+        auto fontOpt = bytes ? Font::LoadFromMemory( m_Library, Data( *bytes ), Size( *bytes ) )
+                             : Font::LoadFromFile( m_Library, CStr( Get<String>( *source ) ) );
         if ( !fontOpt )
             return nullptr;
 

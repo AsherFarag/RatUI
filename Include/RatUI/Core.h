@@ -10,6 +10,7 @@
 #include "Core/Types.h"
 #include "Core/StringID.h"
 #include "Core/Callback.h"
+#include "Core/Signal.h"
 #include "Core/Containers.h"
 #include "Core/Debug.h"
 #include "Core/Math.h"

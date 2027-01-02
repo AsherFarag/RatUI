@@ -14,7 +14,9 @@ struct ScrollSceneFixture
     GlyphAtlas            Atlas{ Renderer, TextMetrics };
     DrawList              Drawer{ Atlas };
 
-    RatUI::Scene           Scene;
+    RatUI::UIContext           UI;
+
+    RatUI::Scene           Scene{ UI };
     ScrollContainerWidget* Scroll{ nullptr };
     Array<ButtonWidget*>   Rows;
     int                    Clicked{ -1 };
@@ -42,7 +44,7 @@ struct ScrollSceneFixture
     {
         Scene.UpdateLayout( { 400_u, 300_u } );
         Drawer.Clear();
-        Scene.Render( Drawer, 0.f );
+        Scene.Render( Drawer );
     }
 
     void Wheel( Vec2<Unit> a_Position, Vec2<Unit> a_Delta )
@@ -160,7 +162,7 @@ TEST_CASE( "ScrollContainerWidget: content shrinking clamps the offset and repor
     fixture.Scroll->SetScrollOffset( { 0_u, 200_u } );
 
     Vec2<Unit> reported{ -1_u, -1_u };
-    fixture.Scroll->OnScroll = [&]( ScrollContainerWidget&, const ScrollEvent& a_Event ) { reported = a_Event.Offset; };
+    Connect( fixture.Scroll->OnScroll, [&]( ScrollContainerWidget&, const ScrollEvent& a_Event ) { reported = a_Event.Offset; } );
 
     // Five rows left: 150 tall in a 100 viewport.
     for ( size i = 5; i < Size( fixture.Rows ); ++i )
@@ -176,14 +178,15 @@ TEST_CASE( "ScrollContainerWidget: content shrinking clamps the offset and repor
 TEST_CASE( "Scene: BringIntoView scrolls each scroll container a widget is in, innermost first", "[Scene][Scroll]" )
 {
     // An outer 100-tall scroll container holding a 60-tall spacer and an inner 80-tall one of four 40-tall buttons.
-    RatUI::Scene scene;
+    RatUI::UIContext ui;
+    RatUI::Scene scene{ ui };
     PanelWidget* root = scene.CreateRootWidget<PanelWidget>();
     root->GetLayout().FixedWidth( 200_u ).FixedHeight( 100_u ).LayoutType( ELayoutType::Vertical );
 
     ScrollContainerWidget* outer = scene.CreateWidget<ScrollContainerWidget>( root->GetLayoutID() );
     outer->SetHScrollbarMode( EScrollbarMode::Never );
 
-    LayoutNode& spacer = scene.CreateLayoutNode( {}, outer->GetContentNodeID() );
+    LayoutNode& spacer = scene.CreateLayoutNode( outer->GetContentNodeID() );
     spacer.FixedWidth( 100_u ).FixedHeight( 60_u );
 
     ScrollContainerWidget* inner = scene.CreateWidget<ScrollContainerWidget>( outer->GetLayoutID() );
@@ -365,7 +368,8 @@ namespace
 
 TEST_CASE( "ScrollContainerWidget: a scroll request reaches content that a later layout pass grows", "[Scene][Scroll]" )
 {
-    RatUI::Scene scene;
+    RatUI::UIContext ui;
+    RatUI::Scene scene{ ui };
     PanelWidget* root = scene.CreateRootWidget<PanelWidget>();
     ScrollContainerWidget* scroll = scene.CreateWidget<ScrollContainerWidget>( root->GetLayoutID() );
     scroll->GetLayout().FixedWidth( 200_u ).FixedHeight( 100_u );
@@ -385,12 +389,12 @@ TEST_CASE( "ScrollContainerWidget: OnScroll for an offset layout changed runs on
     // The callback changes the layout, as a status label would.
     int  calls         = 0;
     bool sawFullLayout = true;
-    fixture.Scroll->OnScroll = [&]( ScrollContainerWidget&, const ScrollEvent& a_Event )
+    Connect( fixture.Scroll->OnScroll, [&]( ScrollContainerWidget&, const ScrollEvent& a_Event )
     {
         ++calls;
         sawFullLayout &= a_Event.Cause == EScrollCause::Layout;
         fixture.Rows[0]->GetLayout().FixedHeight( 60_u );
-    };
+    } );
 
     for ( size i = 5; i < Size( fixture.Rows ); ++i )
         fixture.Rows[i]->GetLayout().Visibility( EVisibility::Collapsed );
@@ -407,7 +411,7 @@ TEST_CASE( "ScrollContainerWidget: OnScroll for an offset layout changed runs on
 TEST_CASE( "ScrollContainerWidget: navigating to a hidden row scrolls it into view", "[Scene][Scroll]" )
 {
     ScrollSceneFixture fixture;
-    fixture.Scene.Input.NavMap.BindDefaultDesktop();
+    fixture.Scene.GetContext().NavMap.BindDefaultDesktop();
     fixture.Scene.DispatchInputEvent( { .Device = EDeviceID::Keyboard, .Payload = ButtonEvent{ .Button = EButtonID::KeyDown, .Pressed = true } } );
     REQUIRE( fixture.Scene.GetInputMode() == EInputMode::Navigation );
 
@@ -450,7 +454,7 @@ TEST_CASE( "Scene: arrow keys reach widgets nested in layout nodes", "[Scene][Na
 TEST_CASE( "Scene: Tab and Shift+Tab move through widgets in layout order and wrap", "[Scene][Navigation]" )
 {
     ScrollSceneFixture fixture;
-    fixture.Scene.Input.NavMap.BindDefaultDesktop();
+    fixture.Scene.GetContext().NavMap.BindDefaultDesktop();
 
     const auto Tab = [&]( bool a_Shift )
     {
@@ -500,7 +504,7 @@ TEST_CASE( "Scene: keyboard focus stays visible after the mouse was used", "[Sce
     ScrollSceneFixture fixture;
 
     // A mouse event is replayed on every layout to refresh hover; it mustn't count as using the mouse.
-    fixture.Scene.Input.NavMap.BindDefaultDesktop();
+    fixture.Scene.GetContext().NavMap.BindDefaultDesktop();
     fixture.Click( { 300_u, 250_u } );
     fixture.Scene.DispatchInputEvent( { .Device = EDeviceID::Keyboard, .Payload = ButtonEvent{ .Button = EButtonID::KeyDown, .Pressed = true } } );
     fixture.Frame();
@@ -511,7 +515,7 @@ TEST_CASE( "Scene: keyboard focus stays visible after the mouse was used", "[Sce
 TEST_CASE( "SliderWidget: Activate engages the slider to move it with the arrows, and disengages it again", "[Scene][Navigation]" )
 {
     ScrollSceneFixture fixture;
-    fixture.Scene.Input.NavMap.BindDefaultDesktop();
+    fixture.Scene.GetContext().NavMap.BindDefaultDesktop();
     SliderWidget* slider = fixture.Scene.CreateWidget<SliderWidget>( fixture.Scroll->GetContentNodeID(), 0.f, 1.f, 0.5f );
     slider->GetLayout().FixedWidth( 100_u ).FixedHeight( 16_u );
     fixture.Frame();
@@ -572,7 +576,7 @@ TEST_CASE( "SliderWidget: Tab stops on the slider without engaging it", "[Scene]
 TEST_CASE( "SliderWidget: arrow keys move an engaged slider by its Step, onto the steps", "[Scene][Navigation]" )
 {
     ScrollSceneFixture fixture;
-    fixture.Scene.Input.NavMap.BindDefaultDesktop();
+    fixture.Scene.GetContext().NavMap.BindDefaultDesktop();
     SliderWidget* slider = fixture.Scene.CreateWidget<SliderWidget>( fixture.Scroll->GetContentNodeID(), 10.f, 20.f, 13.f );
     slider->GetLayout().FixedWidth( 100_u ).FixedHeight( 16_u );
     slider->Step = 2.f; // Steps at 10, 12, 14...
@@ -616,7 +620,7 @@ TEST_CASE( "SliderWidget: dragging snaps the value, not the thumb position, to S
 TEST_CASE( "SliderWidget: Tab disengages the slider and moves on", "[Scene][Navigation]" )
 {
     ScrollSceneFixture fixture;
-    fixture.Scene.Input.NavMap.BindDefaultDesktop();
+    fixture.Scene.GetContext().NavMap.BindDefaultDesktop();
     SliderWidget* slider = fixture.Scene.CreateWidget<SliderWidget>( fixture.Scroll->GetContentNodeID(), 0.f, 1.f, 0.5f );
     slider->GetLayout().FixedWidth( 100_u ).FixedHeight( 16_u );
     fixture.Frame();
@@ -637,7 +641,7 @@ TEST_CASE( "SliderWidget: Tab disengages the slider and moves on", "[Scene][Navi
 TEST_CASE( "ScrollContainerWidget: scrolling moves the content without running layout", "[Scene][Scroll]" )
 {
     ScrollSceneFixture fixture;
-    const LayoutNode&  root   = *fixture.Scene.GetLayoutNode( fixture.Scene.RootWidget );
+    const LayoutNode&  root   = *fixture.Scene.GetLayoutNode( fixture.Scene.GetRootWidget() );
     const Rect<Unit>   parent = fixture.Rows[3]->GetLayout().Layout.ParentRect;
 
     fixture.Wheel( { 50_u, 50_u }, { 0_u, -1_u } );
@@ -653,7 +657,7 @@ TEST_CASE( "ScrollContainerWidget: OnScroll says what changed and what caused it
 {
     ScrollSceneFixture fixture;
     Array<ScrollEvent> events;
-    fixture.Scroll->OnScroll = [&]( ScrollContainerWidget&, const ScrollEvent& a_Event ) { PushBack( events, a_Event ); };
+    Connect( fixture.Scroll->OnScroll, [&]( ScrollContainerWidget&, const ScrollEvent& a_Event ) { PushBack( events, a_Event ); } );
 
     fixture.Wheel( { 50_u, 50_u }, { 0_u, -1_u } );
     REQUIRE( Size( events ) == 1 );
@@ -745,7 +749,7 @@ TEST_CASE( "ScrollContainerWidget: focus scrolled into view reports OnScroll at 
 
     int          scrolls = 0;
     EScrollCause cause   = EScrollCause::Layout;
-    scroll->OnScroll = [&]( ScrollContainerWidget&, const ScrollEvent& a_Event ) { ++scrolls; cause = a_Event.Cause; };
+    Connect( scroll->OnScroll, [&]( ScrollContainerWidget&, const ScrollEvent& a_Event ) { ++scrolls; cause = a_Event.Cause; } );
 
     f.Scene.Input.InputMode = EInputMode::Navigation;
     f.Scene.SetFocus( last->GetLayoutID() );
@@ -772,7 +776,7 @@ TEST_CASE( "Scene: a layout node created under a scroll container goes in its co
 {
     NavFixture             f;
     ScrollContainerWidget* scroll = f.Scene.CreateWidget<ScrollContainerWidget>( f.Root->GetLayoutID() );
-    LayoutNode&            node   = f.Scene.CreateLayoutNode( {}, scroll->GetLayoutID() );
+    LayoutNode&            node   = f.Scene.CreateLayoutNode( scroll->GetLayoutID() );
 
     REQUIRE( node.Parent() == scroll->GetContentNode() );
 }
@@ -881,7 +885,8 @@ TEST_CASE( "ScrollContainerWidget: the scrollbar's range and thumb follow the co
 
 TEST_CASE( "ScrollContainerWidget: an inner container at its end hands the wheel to the outer one", "[Scene][Scroll]" )
 {
-    RatUI::Scene scene;
+    RatUI::UIContext ui;
+    RatUI::Scene scene{ ui };
     PanelWidget* root = scene.CreateRootWidget<PanelWidget>();
 
     ScrollContainerWidget* outer = scene.CreateWidget<ScrollContainerWidget>( root->GetLayoutID() );
@@ -938,7 +943,7 @@ TEST_CASE( "ScrollContainerWidget: a row under a bare layout node is painted", "
     };
 
     ScrollSceneFixture fixture;
-    LayoutNode&        group  = fixture.Scene.CreateLayoutNode( {}, fixture.Scroll->GetLayoutID() );
+    LayoutNode&        group  = fixture.Scene.CreateLayoutNode( fixture.Scroll->GetLayoutID() );
     int                paints = 0;
     PaintProbe* probe = fixture.Scene.CreateWidget<PaintProbe>( group.ID, paints );
     probe->GetLayout().FixedWidth( 100_u ).FixedHeight( 30_u );

@@ -6,41 +6,51 @@
 #include "../Input/InputState.h"
 #include "../Text/ITextMetrics.h"
 #include "IWidget.h"
+#include "UIContext.h"
 
 namespace RatUI
 {
 
     /**
-     * @brief Represents a UI scene containing a hierarchy of widgets and their associated layout nodes.
-     * The Scene class manages the lifecycle of widgets, processes input events, updates layout, and handles rendering.
+     * @brief One tree of widgets under a single root, with its own focus, hover and input state. Its nodes and settings
+     * come from the UIContext it is made with, which many scenes can share.
      *
      * @example
-     * Scene scene;
-     * scene.Input.NavMap.BindDefaultDesktop();
+     * UIContext ui;
+     * ui.NavMap.BindDefaultDesktop();
      *
+     * Scene scene{ ui };
      * PanelWidget*  root   = scene.CreateRootWidget<PanelWidget>();
      * ButtonWidget* button = scene.CreateWidget<ButtonWidget>( root->GetLayoutID() );
      *
      * // In your main loop:
-     * scene.Tick( deltaSeconds );
      * scene.DispatchInputEvent( event );
+     * scene.Tick( deltaSeconds );
      * scene.UpdateLayout( { 800_u, 600_u } );
-     * scene.Render( drawList, deltaSeconds );
+     * scene.Render( drawList );
      */
     class Scene
     {
     public:
-        Scene() = default;
-        ~Scene() { Reset(); }
+        explicit Scene( UIContext& a_Context ) : m_Context( a_Context ) { ++m_Context.m_SceneCount; }
+        /**
+         * @brief Destroys every widget as DestroyWidget does, so their callbacks run here: destroy the scene before anything
+         * they use. Widgets an OnDestroy creates are destroyed too, but an OnDestroy that keeps creating more is cut off
+         * after a few rounds, and the widgets left then get no OnDestroy.
+         */
+        ~Scene();
         Scene( const Scene& ) = delete;
         Scene& operator=( const Scene& ) = delete;
         Scene( Scene&& ) = delete; // Widgets point back at their scene.
         Scene& operator=( Scene&& ) = delete;
 
-        NodeID         RootWidget{};   ///< The NodeID of the root widget in the scene, which serves as the entry point for layout and rendering.
-        ITextMetrics*  TextMetrics{};  ///< Pointer to a text metrics provider used for measuring text during layout, set by the user.
-        InputState     Input{};        ///< The current input state. Prefer Scene's methods (SetFocus, Navigate, etc.) over mutating this directly.
-        ThemeHandle    DefaultTheme{}; ///< Widgets (with ThemeMixin) will be set automatically to this theme before OnConstruct() is called, if they don't have a theme set already.
+        InputState Input{}; ///< The current input state. Prefer Scene's methods (SetFocus, Navigate, etc.) over mutating this directly.
+
+        RATUI_NODISCARD       UIContext& GetContext()       { return m_Context; }
+        RATUI_NODISCARD const UIContext& GetContext() const { return m_Context; }
+
+        /** @brief The scene's root widget, or c_InvalidNodeID if it has none: before CreateRootWidget, after Reset, and once the root is destroyed. */
+        RATUI_NODISCARD NodeID GetRootWidget() const { return m_Root; }
 
         // - Scene Management
 
@@ -57,6 +67,7 @@ namespace RatUI
          * @brief Updates the layout of all widgets in the scene based on the given available size.
          * Does nothing when no node was marked dirty and the size and safe area are unchanged since the last call.
          * Layout results (ParentRect, SceneRect, ContentSize) are up to date when it returns.
+         * Like Tick and Render, not to be called from a widget's callback: it is where destroyed widgets go.
          * @param a_AvailableSize The total available size for the scene, which is typically the size of the window or rendering area.
          */
         void UpdateLayout( Vec2<Unit> a_AvailableSize );
@@ -67,12 +78,9 @@ namespace RatUI
         /** @brief Whether a node changed since the last layout, so the next UpdateLayout will lay the scene out again. */
         RATUI_NODISCARD bool IsLayoutPending() const
         {
-            const LayoutNode* root = m_Layouts.Get( RootWidget );
+            const LayoutNode* root = m_Context.Nodes.Get( m_Root );
             return root && ( root->Layout.IsDirty || root->Layout.IsDescendantDirty );
         }
-
-        /** @brief Sets how much scratch memory layout may use per UpdateLayout (default 1 MiB). Raise it for very large scenes. */
-        void SetLayoutScratchSize( u32 a_Bytes ) { m_LayoutScratchSize = a_Bytes; }
 
         /**
          * @brief Sets the insets from the scene's edges that content should avoid, such as a phone's notch,
@@ -83,15 +91,19 @@ namespace RatUI
         void SetSafeArea( const Edges& a_SafeArea ) { m_SafeArea = a_SafeArea; }
         RATUI_NODISCARD const Edges& GetSafeArea() const { return m_SafeArea; }
 
-        /** @brief Advances the input clock and resolves time-based gestures (currently: long-press). Call once per frame. */
+        /**
+         * @brief Advances the scene's clock: resolves time-based gestures (long-press), then advances playing animations
+         * and updates the widgets that asked for it (IWidget::OnUpdate). Call once per frame, after input and before
+         * UpdateLayout, so what an update changes is laid out the same frame. The delta is used as given: clamp it
+         * after a stall (a breakpoint, a suspended app).
+         */
         void Tick( f64 a_DeltaSeconds );
 
         /**
          * @brief Renders the scene by invoking the OnPaint method of the root widget, which recursively renders all child widgets.
          * @param a_DrawList The draw list to which rendering commands should be added.
-         * @param a_DeltaSeconds The time elapsed since the last frame, which can be used for animations or time-based effects during rendering.
          */
-        void Render( DrawList& a_DrawList, f32 a_DeltaSeconds );
+        void Render( DrawList& a_DrawList );
 
         // - Focus Management
 
@@ -107,7 +119,10 @@ namespace RatUI
             return Input.FocusedWidget == a_Node && Input.InputMode == EInputMode::Navigation;
         }
 
-        /** @brief Sets the focus to the specified widget, if it is focusable. Fires OnFocusLost/OnFocusReceived. */
+        /**
+         * @brief Sets the focus to the specified widget, if it is focusable. Fires OnFocusLost/OnFocusReceived.
+         * An OnFocusLost that focuses another widget, or resets the scene, has the last word.
+         */
         void SetFocus( NodeID a_Node );
 
         /** @brief Clears the focus from the current focused widget. */
@@ -142,7 +157,11 @@ namespace RatUI
         //   hold different widgets at once.
 
         /** @brief Sends a_Pointer's events to a_Node until the capture is released, wherever the pointer goes. */
-        void CapturePointer( PointerID a_Pointer, NodeID a_Node ) { Input.PointerStates[a_Pointer].CapturedWidget = a_Node; }
+        void CapturePointer( PointerID a_Pointer, NodeID a_Node )
+        {
+            CheckOwned( a_Node );
+            Input.PointerStates[a_Pointer].CapturedWidget = a_Node;
+        }
 
         /** @brief Ends a_Pointer's capture, if it has one. */
         void ReleasePointerCapture( PointerID a_Pointer )
@@ -226,7 +245,7 @@ namespace RatUI
 
         /** @brief Leaves the current nav scope, restoring the focus it remembered. Returns false if there was none. */
         bool PopNavScope();
-        RATUI_NODISCARD NodeID GetCurrentNavScope() const { return Input.GetCurrentNavScope( RootWidget ); }
+        RATUI_NODISCARD NodeID GetCurrentNavScope() const { return Input.GetCurrentNavScope( m_Root ); }
 
         /** @brief If no widget is currently focused, focuses the first focusable widget in the scene. Called automatically the first time navigation input arrives. */
         void EnsureInitialFocus();
@@ -234,27 +253,32 @@ namespace RatUI
         // - Widget Management
 
         /**
-         * @brief Creates a layout node as the last child of a_ParentID. If the parent is a widget that keeps its
-         * children in an inner node (IWidget::GetContentNodeID, e.g. a scroll container), the node goes there.
+         * @brief Creates a layout node as the last child of a_ParentID, a live node of this scene. If the parent is a
+         * widget that keeps its children in an inner node (IWidget::GetContentNodeID, e.g. a scroll container), the node goes there.
          */
-        LayoutNode& CreateLayoutNode( LayoutStyle a_Style = {}, NodeID a_ParentID = c_InvalidNodeID );
+        LayoutNode& CreateLayoutNode( NodeID a_ParentID, LayoutStyle a_Style = {} );
 
-        RATUI_NODISCARD       LayoutNode* GetLayoutNode( NodeID a_ID )       { return m_Layouts.Get( a_ID ); }
-        RATUI_NODISCARD const LayoutNode* GetLayoutNode( NodeID a_ID ) const { return m_Layouts.Get( a_ID ); }
+        /** @brief The node with a_ID. The pool is shared with the context's other scenes: pass only this scene's ids. */
+        RATUI_NODISCARD       LayoutNode* GetLayoutNode( NodeID a_ID )       { return m_Context.Nodes.Get( a_ID ); }
+        RATUI_NODISCARD const LayoutNode* GetLayoutNode( NodeID a_ID ) const { return m_Context.Nodes.Get( a_ID ); }
 
         /**
-         * @brief Creates a widget as the last child of a_ParentID. If the parent is a widget that keeps its children in
-         * an inner node (IWidget::GetContentNodeID, e.g. a scroll container), the widget goes there.
-         * a_ParentID must be a live node, or c_InvalidNodeID for a widget with no parent.
+         * @brief Creates a widget as the last child of a_ParentID, a live node of this scene. If the parent is a widget
+         * that keeps its children in an inner node (IWidget::GetContentNodeID, e.g. a scroll container), the widget goes there.
          */
         template<std::derived_from<IWidget> WidgetType, typename... Args>
         WidgetType* CreateWidget( NodeID a_ParentID, Args&&... a_Args );
 
+        /** @brief Creates the scene's root widget. A scene has one: Reset() or destroy it before making another. */
         template<std::derived_from<IWidget> WidgetType, typename... Args>
         WidgetType* CreateRootWidget( Args&&... a_Args );
 
-        /** @brief Destroys the widget with the specified ID, including its children, at the start of the next UpdateLayout or Render. */
-        void DestroyWidget( NodeID a_WidgetID ) { PushBack( m_ToDestroy, a_WidgetID ); }
+        /** @brief Destroys the widget with the specified ID, including its children, at the start of the next Tick, UpdateLayout or Render. */
+        void DestroyWidget( NodeID a_WidgetID )
+        {
+            CheckOwned( a_WidgetID );
+            PushBack( m_ToDestroy, a_WidgetID );
+        }
 
         RATUI_NODISCARD IWidget* GetWidget( NodeID a_ID );
 
@@ -272,7 +296,13 @@ namespace RatUI
         template<std::invocable<const IWidget&> Func>
         void ForEachChildWidget( NodeID a_NodeID, Func&& a_Func ) const;
 
-        /** @brief Destroys every widget (each gets its OnDestroy) and clears the input state. */
+        /**
+         * @brief Empties the scene, e.g. to build another screen right after. May be called from any widget's callback.
+         * Focus and nav scopes are cleared here. The widgets are destroyed as DestroyWidget does, at the start of the next
+         * Tick, UpdateLayout or Render, so keep what their OnDestroy uses until then. What is created after this call is
+         * kept, also by an OnDestroy. The scene has no root until you create one, so an OnDestroy that creates widgets
+         * under GetRootWidget() has to check it. The context and the other scenes on it aren't touched.
+         */
         void Reset();
 
     protected:
@@ -280,22 +310,29 @@ namespace RatUI
 
         // --- Internal State ---
 
-        NodePool           m_Layouts{};      ///< Pool of layout nodes representing the hierarchical structure and layout information of widgets in the scene.
+        UIContext&         m_Context;
+        NodeID             m_Root{};
+        u32                m_NodeCount{ 0 }; ///< Live nodes of this scene, so destroying it only searches the shared pool if some are outside its root.
         Array<NodeID>      m_ToDestroy;
+        Array<NodeID>      m_Updating;       ///< Widgets that are updated each Tick, in the order they began. A destroyed widget's entry is dropped by the next Tick.
+        bool               m_InCallbacks{ false }; ///< Widgets may be running (inside Tick, UpdateLayout, Render or DispatchInputEvent), so none can be destroyed.
         u64                m_LayoutCount{ 0 };   ///< Layouts run so far.
-        Array<byte>        m_LayoutScratch;  ///< Scratch memory for one UpdateLayout.
-        u32                m_LayoutScratchSize{ 1024 * 1024 };
-		f64                m_ClockSeconds{ 0.0 };
+        f64                m_ClockSeconds{ 0.0 };
         Edges              m_SafeArea{};
         Vec2<Unit>         m_LaidOutSize{ Unit{ -1.f }, Unit{ -1.f } }; ///< What the last layout ran with, to skip one that would change nothing. Negative: none yet.
         Edges              m_LaidOutSafeArea{};
-        NodeID             m_LaidOutRoot{};
         NodeID             m_PendingBringIntoView{}; ///< Asked for while a layout was pending.
 
         // --- Internal Methods ---
 
         /** @brief Applies a_Reply's requests; a capture request or release applies to a_Pointer. */
         void ApplyReply( const Reply& a_Reply, PointerID a_Pointer = c_MousePointerID );
+
+        /** @brief Lists a_Widget in m_Updating, unless it already is. */
+        void StartUpdating( IWidget& a_Widget );
+
+        /** @brief Updates the widgets in m_Updating, then drops those that are gone or no longer want updates (IWidget::WantsUpdate). */
+        void UpdateWidgets( const UpdateEvent& a_Event );
 
         /** @brief A widget's focus policy or group flag changed: drops the focus and group scope it can no longer hold. */
         void OnFocusTraitsChanged( IWidget& a_Widget );
@@ -358,6 +395,25 @@ namespace RatUI
          */
         void CollectNavTargets( const LayoutNode& a_Scope, Array<const LayoutNode*>& a_Out, bool a_IntoGroups = false, NodeID a_Keep = c_InvalidNodeID ) const;
 
+        /** @brief Whether a_Node or something it is inside is queued for destruction. */
+        bool IsQueuedForDestruction( NodeID a_Node ) const;
+
+        /** @brief Asserts a_ID isn't a live node of another scene sharing the context. */
+        void CheckOwned( NodeID a_ID ) const;
+
+        /** @brief The tops of this scene's trees: its root, and nodes reset or detached from it. Searches the whole shared pool. */
+        Array<NodeID> CollectTrees();
+
+        /** @brief Allocates the root's node. Asserts the scene has no root, other than one queued for destruction. */
+        LayoutNode& CreateRootNode();
+
+        /** @brief Allocates a node of this scene, with no parent, from the context's pool. */
+        LayoutNode& AllocateLayoutNode( LayoutStyle a_Style );
+
+        /** @brief Makes a widget in a_Node and links it to this scene. */
+        template<std::derived_from<IWidget> WidgetType, typename... Args>
+        WidgetType* ConstructWidget( LayoutNode& a_Node, Args&&... a_Args );
+
         void DestroyWidgetImmediately( LayoutNode& a_Node );
         void CleanupDestroyedWidgets();
     };
@@ -367,30 +423,35 @@ namespace RatUI
     template<std::derived_from<IWidget> WidgetType, typename... Args>
     WidgetType* Scene::CreateRootWidget( Args&&... a_Args )
     {
-        WidgetType* widget = CreateWidget<WidgetType>( c_InvalidNodeID, std::forward<Args>( a_Args )... );
-        RootWidget = widget->GetLayoutID();
-        return widget;
+        return ConstructWidget<WidgetType>( CreateRootNode(), std::forward<Args>( a_Args )... );
     }
 
     template<std::derived_from<IWidget> WidgetType, typename... Args>
     WidgetType* Scene::CreateWidget( NodeID a_ParentID, Args&&... a_Args )
     {
-        // Allocate layout node and widget
-        LayoutNode& node = CreateLayoutNode( {}, a_ParentID );
-        node.Widget     = MakeUnique<WidgetType>( std::forward<Args>( a_Args )... );
+        return ConstructWidget<WidgetType>( CreateLayoutNode( a_ParentID ), std::forward<Args>( a_Args )... );
+    }
+
+    template<std::derived_from<IWidget> WidgetType, typename... Args>
+    WidgetType* Scene::ConstructWidget( LayoutNode& a_Node, Args&&... a_Args )
+    {
+        a_Node.Widget = MakeUnique<WidgetType>( std::forward<Args>( a_Args )... );
 
         // Wire up back-references for the widget
-        node.Widget->m_Scene    = this;
-        node.Widget->m_LayoutID = node.ID;
+        a_Node.Widget->m_Scene    = this;
+        a_Node.Widget->m_LayoutID = a_Node.ID;
 
         if constexpr ( IWidget::HasMixin<ThemeMixin> )
         {
-            if ( !node.Widget->Theme )
-                node.Widget->Theme = DefaultTheme;
+            if ( !a_Node.Widget->Theme )
+                a_Node.Widget->Theme = m_Context.DefaultTheme;
         }
 
+        if ( a_Node.Widget->WantsUpdate() )
+            StartUpdating( *a_Node.Widget );
+
         // Call construct after fully initialized and linked into hierarchy, in case widget logic depends on that
-        WidgetType& widget = static_cast<WidgetType&>( *node.Widget );
+        WidgetType& widget = static_cast<WidgetType&>( *a_Node.Widget );
         widget.OnConstruct();
 
         return &widget;
@@ -399,7 +460,7 @@ namespace RatUI
     template<std::invocable<IWidget&> Func>
     void Scene::ForEachChildWidget( NodeID a_NodeID, Func&& a_Func )
     {
-        LayoutNode* node = m_Layouts.Get( a_NodeID );
+        LayoutNode* node = m_Context.Nodes.Get( a_NodeID );
         if ( !node ) return;
 
         node->ForEachChild( [&]( LayoutNode& childNode )
@@ -411,7 +472,7 @@ namespace RatUI
     template<std::invocable<const IWidget&> Func>
     void Scene::ForEachChildWidget( NodeID a_NodeID, Func&& a_Func ) const
     {
-        const LayoutNode* node = m_Layouts.Get( a_NodeID );
+        const LayoutNode* node = m_Context.Nodes.Get( a_NodeID );
         if ( !node ) return;
 
         node->ForEachChild( [&]( const LayoutNode& childNode )

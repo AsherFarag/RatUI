@@ -46,7 +46,7 @@ namespace
         void Frame()
         {
             Layout();
-            Scene.Render( Drawer, 0.f );
+            Scene.Render( Drawer );
         }
     };
 }
@@ -76,7 +76,7 @@ TEST_CASE( "InputTextBaseWidget: ApplyTheme runs once per theme change", "[Scene
 {
     FieldFixture  f;
     Shared<Theme> theme = MakeShared<Theme>();
-    f.Scene.DefaultTheme = theme;
+    f.Scene.GetContext().DefaultTheme = theme;
 
     UnderlineField* field = f.Scene.CreateWidget<UnderlineField>( f.Root->GetLayoutID() );
     f.Frame();
@@ -94,12 +94,65 @@ TEST_CASE( "InputTextWidget: the default look reads its theme keys", "[Scene][Te
     Shared<Theme> theme = MakeShared<Theme>();
     theme->SetColor( ThemeKey::Color::TextSelection, Colors::AccentBlue );
     theme->SetMetric( ThemeKey::Metric::ButtonBorderThickness, 0_u );
-    f.Scene.DefaultTheme = theme;
+    f.Scene.GetContext().DefaultTheme = theme;
 
     InputTextWidget* field = f.Scene.CreateWidget<InputTextWidget>( f.Root->GetLayoutID() );
     f.Frame();
     REQUIRE( field->SelectionColor == Colors::AccentBlue );
     REQUIRE( field->BorderThickness == 1_u ); // A field always has a border.
+}
+
+TEST_CASE( "InputTextWidget: a theme without a border thickness keeps the field's own", "[Scene][Text]" )
+{
+    FieldFixture  f;
+    Shared<Theme> theme = MakeShared<Theme>();
+    theme->SetFont( ThemeKey::Font::Default, FontHandle{ 1 } );
+    f.Scene.GetContext().DefaultTheme = theme;
+
+    InputTextWidget* field = f.Scene.CreateWidget<InputTextWidget>( f.Root->GetLayoutID() );
+    field->BorderThickness = 0_u;
+    f.Frame();
+    REQUIRE( field->BorderThickness == 0_u ); // The theme has only a font.
+
+    theme->SetMetric( ThemeKey::Metric::ButtonBorderThickness, 3_u );
+    f.Frame();
+    REQUIRE( field->BorderThickness == 3_u );
+}
+
+TEST_CASE( "InputTextWidget: every OnSubmit target gets the submitted text, even if one clears the field", "[Scene][Text]" )
+{
+    FieldFixture     f;
+    InputTextWidget* field = f.Scene.CreateWidget<InputTextWidget>( f.Root->GetLayoutID() );
+    String           sent, logged;
+    Connect( field->OnSubmit, [&]( const String& a_Text ) { sent = a_Text; field->SetText( "" ); } );
+    Connect( field->OnSubmit, [&]( const String& a_Text ) { logged = a_Text; } );
+    f.Frame();
+
+    f.Tap( EButtonID::KeyDown );
+    f.Tap( EButtonID::KeyEnter );
+    f.Type( "hi" );
+    f.Tap( EButtonID::KeyEnter );
+
+    REQUIRE( sent == "hi" );
+    REQUIRE( logged == "hi" );
+    REQUIRE( field->GetText().empty() );
+}
+
+TEST_CASE( "InputTextWidget: an OnSubmit target may reset the scene", "[Scene][Text]" )
+{
+    FieldFixture     f;
+    InputTextWidget* field = f.Scene.CreateWidget<InputTextWidget>( f.Root->GetLayoutID() );
+    int              submits = 0;
+    Connect( field->OnSubmit, [&]( const String& ) { ++submits; f.Scene.Reset(); } );
+    f.Frame();
+
+    f.Tap( EButtonID::KeyDown );
+    f.Tap( EButtonID::KeyEnter );
+    f.Type( "hi" );
+    f.Tap( EButtonID::KeyEnter );
+
+    REQUIRE( submits == 1 );
+    REQUIRE( f.Scene.GetWidget( f.Scene.GetRootWidget() ) == nullptr );
 }
 
 #if RATUI_BACKEND_FREETYPE
@@ -112,7 +165,7 @@ TEST_CASE( "InputTextBaseWidget: caret and selection rects follow the shaped tex
     FreeType::TextMetrics metrics{ cache };
 
     FieldFixture f;
-    f.Scene.TextMetrics = &metrics;
+    f.Scene.GetContext().TextMetrics = &metrics;
 
     UnderlineField* field = f.Scene.CreateWidget<UnderlineField>( f.Root->GetLayoutID(), MakeUnique<MultiLineTextEditPolicy>() );
     TextLayoutStyle style{};
@@ -145,7 +198,7 @@ TEST_CASE( "InputTextBaseWidget: text wider than the field scrolls to keep the c
     FreeType::TextMetrics metrics{ cache };
 
     FieldFixture f;
-    f.Scene.TextMetrics = &metrics;
+    f.Scene.GetContext().TextMetrics = &metrics;
 
     UnderlineField* field = f.Scene.CreateWidget<UnderlineField>( f.Root->GetLayoutID() );
     field->GetLayout().FixedWidth( 60_u ).FixedHeight( 30_u );

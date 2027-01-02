@@ -23,11 +23,12 @@ namespace RatUI
 
     struct NineSliceBrush
     {
-        TextureHandle Texture{};
-        Color         Tint{ Colors::White };
-        NineSlice     Slice{};
+        TextureView Texture{}; ///< A texture, or a region of one. Slice is measured from the region's edges.
+        Color       Tint{ Colors::White };
+        NineSlice   Slice{};
 
-        NineSliceBrush& WithTexture( TextureHandle a_Texture ) { Texture = std::move( a_Texture ); return *this; }
+        NineSliceBrush& WithTexture( TextureHandle a_Texture ) { return WithTexture( TextureView{ .Handle = std::move( a_Texture ) } ); }
+        NineSliceBrush& WithTexture( TextureView a_Texture ) { Texture = std::move( a_Texture ); return *this; }
         NineSliceBrush& WithTint( Color a_Tint ) { Tint = a_Tint; return *this; }
         NineSliceBrush& WithSlice( NineSlice a_Slice ) { Slice = a_Slice; return *this; }
     };

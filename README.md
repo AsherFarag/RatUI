@@ -22,7 +22,8 @@ It's designed for games and aims to integrate into your codebase rather than the
 * **Game friendly:** `Scene::DispatchInputEvent` and `Scene::IsPointerOverUI` tell your game which input is the UI's and which is its own.
 * **Animation:** easing curves and interpolation for animating widget properties.
 * **Backend-agnostic core:** the core has no third party dependencies. FreeType/HarfBuzz text and an OpenGL 3.3 / WebGL2 renderer are opt-in backends, and you can plug in your own through `IRenderer` and `ITextMetrics`.
-* **Bring your own types:** math and container types (`String`, `Array`, ...) are user overridable and default to the STL.
+* **Callbacks and Signals:** single-target `Callback`s with return values, and multicast `Signal`s with connections and collectors.
+* **Bring your own types:** math, container and callback types (`String`, `Array`, `Callback`, ...) are user overridable and default to the STL.
 * **Runs on the web:** the examples build to WebAssembly with Emscripten.
 
 ## Repository Structure
@@ -69,9 +70,13 @@ FreeType::TextMetrics textMetrics{ fontCache };
 GlyphAtlas            atlas{ renderer, textMetrics };
 DrawList              drawList{ atlas };
 
-Scene scene;
-scene.TextMetrics  = &textMetrics;
-scene.DefaultTheme = Themes::Dark();
+// One context is shared by every scene: a HUD, a menu, a panel per world object.
+UIContext ui;
+ui.TextMetrics  = &textMetrics;
+ui.DefaultTheme = Themes::Dark();
+ui.NavMap.BindDefaultDesktop();
+
+Scene scene{ ui };
 
 // --- Build the UI ---
 PanelWidget* root = scene.CreateRootWidget<PanelWidget>();
@@ -94,16 +99,45 @@ if ( !scene.DispatchInputEvent( event ) )
 {
     // The UI didn't use it: it is your game's.
 }
+scene.Tick( deltaSeconds ); // Before layout, so what it changes is laid out this frame.
 scene.UpdateLayout( { Unit{ (f32)width }, Unit{ (f32)height } } );
-scene.Tick( deltaSeconds );
 
 renderer.SetViewport( width, height );
 drawList.Clear();
-scene.Render( drawList, deltaSeconds );
+scene.Render( drawList );
 drawList.Flush( renderer );
 ```
 
 `OpenGLRenderer.h` includes `<GL/glew.h>` by default; define `RATUI_OPENGL_INCLUDE` (e.g. `-DRATUI_OPENGL_INCLUDE=<glad/gl.h>`) to use a different loader.
+
+### Callbacks and Signals
+
+A widget's notifications (`OnClick`, `OnChanged`, `OnSubmit`, `OnScroll`, and an animation's `OnStart` / `OnComplete` / `OnLoop`) are `Signal`s, so any number of targets can listen. A `Callback` holds a single target and can return a value. Both use the signature form and are driven by free functions:
+
+```cpp
+// Any number of targets, called in the order they connected.
+Connect( button->OnClick, []( ButtonBaseWidget& ) { std::puts( "Clicked!" ); } );
+Connection connection = Connect( field->OnSubmit, [&]( const String& a_Text ) { Save( a_Text ); } );
+Disconnect( field->OnSubmit, connection ); // Optional: keep the Connection only if you need to disconnect.
+
+// One target, with a return value.
+Callback<bool( int )> isValid = []( int a_Value ) { return a_Value > 0; };
+bool ok = InvokeOr( isValid, false, 5 ); // Or Invoke (must have a target) / TryInvoke( isValid, result, 5 ).
+
+// Return values from a Signal go through a collector, never "the last one wins".
+Signal<bool( const InputEvent& )> onKey;
+Collect::UntilTrue handled;
+EmitWith( onKey, handled, event );
+```
+
+Connecting or disconnecting from inside a target is safe, and a `Connection` is plain data: hand it back to its signal to disconnect, and a stale one is ignored.
+
+#### Using your own Callback or Signal
+
+- **Callback:** add a `RatUICallbackImpl.h` to your include path that defines `RATUI_OVERRIDE_CALLBACK_IMPL`, a `CallbackImpl<Signature>` template and its `CoreTraits` (`Signature`, `ReturnType`, `IsBound`, `Unbind`, `Invoke`). The template's parameter must be the signature (e.g. `inplace_function<Sig, 64>`). Callbacks are called through a const reference, so `std::move_only_function` does not fit.
+- **Signal:** add a `RatUISignalImpl.h` that defines `RATUI_OVERRIDE_SIGNAL_IMPL`, `SignalImpl<Signature>` with its `CoreTraits`, and `ConnectionImpl` (whatever handle your `Connect` returns). RatUI's own code only needs `Connect( signal, callback )`, which it only gives bound callbacks, and `Emit( signal, args... )`, which must cope with being called again from inside a target. It never connects, disconnects or destroys a signal mid-emit, and never keeps a `Connection`. `Disconnect`, `IsConnected`, `DisconnectAll`, `Size`, `Empty` and `EmitWith` are only compiled where your code uses them.
+
+See `Core/Callback.h` and `Core/Signal.h` for the defaults.
 
 ## Building from Source
 

@@ -92,15 +92,10 @@ mark_as_advanced(
 # =============================================================================
 # Core library
 # =============================================================================
-set(RATUI_SOURCES
-    Source/RatUI/Layout/Layout.cpp
-    Source/RatUI/Layout/LayoutEngine.cpp
-    Source/RatUI/Renderer/DrawBatcher.cpp
-    Source/RatUI/Text/TextEdit.cpp
-    Source/RatUI/Widget/IWidget.cpp
-    Source/RatUI/Widget/Scene.cpp
-    Source/RatUI/Widget/Theme.cpp
-)
+# Every source under Source/RatUI, except the backends, which are opt-in and added below.
+file(GLOB_RECURSE RATUI_SOURCES CONFIGURE_DEPENDS
+    "${CMAKE_CURRENT_SOURCE_DIR}/Source/RatUI/*.cpp")
+list(FILTER RATUI_SOURCES EXCLUDE REGEX "/Source/RatUI/Backends/")
 
 add_library(RatUI ${RATUI_SOURCES})
 add_library(RatUI::RatUI ALIAS RatUI)
@@ -165,11 +160,9 @@ if(RATUI_BACKEND_FREETYPE)
             MSDFGEN_DISABLE_PNG      ON
     )
 
-    target_sources(RatUI PRIVATE
-        Source/RatUI/Backends/FreeType/FontCache.cpp
-        Source/RatUI/Backends/FreeType/TextMetrics.cpp
-        Source/RatUI/Backends/FreeType/TextUtil.cpp
-    )
+    file(GLOB_RECURSE RATUI_FREETYPE_SOURCES CONFIGURE_DEPENDS
+        "${CMAKE_CURRENT_SOURCE_DIR}/Source/RatUI/Backends/FreeType/*.cpp")
+    target_sources(RatUI PRIVATE ${RATUI_FREETYPE_SOURCES})
 
     # The public headers of this backend include <ft2build.h>, <hb.h> and
     # <msdfgen.h>, so these dependencies have to be PUBLIC.

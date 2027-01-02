@@ -7,6 +7,106 @@ releases may contain breaking API changes.
 
 ## [Unreleased]
 
+### Added
+
+- `UIContext` holds what scenes share: the layout node pool, scratch memory, `TextMetrics`, `DefaultTheme`, `NavMap`
+  and gesture settings. Many scenes on one context cost little more than their widgets, so a scene per world panel or
+  healthbar is cheap.
+- `Arena` and `ArenaMark` (`Core/Memory.h`): scratch memory that grows when it runs out.
+- `Signal<R( Args... )>`: any number of targets, called in connection order through `Connect`, `Emit`, `Disconnect`
+  and `DisconnectAll`. Targets may connect, disconnect or destroy the signal from inside an emit.
+- `Connection`, a plain id (trivially copyable and destructible) for `Disconnect( signal, connection )` and
+  `IsConnected( signal, connection )`. Ids are unique across signals, so a stale handle or one from another signal is
+  ignored.
+- Return values: `TryInvoke` and `InvokeOr` for a `Callback`, and `EmitWith` with the collectors in `RatUI::Collect`
+  (`All`, `Last`, `UntilTrue`) for a `Signal`.
+- `Core/Signal.h` holds `Signal`, `Connection`, the collectors and `Observable`; `Core/Callback.h`
+  holds `Callback`. Both come with `Core.h`.
+- `RatUICallbackImpl.h` and `RatUISignalImpl.h` are included if found, so `RATUI_OVERRIDE_CALLBACK_IMPL` and
+  `RATUI_OVERRIDE_SIGNAL_IMPL` can replace the defaults. RatUI's own code only needs `Connect` and `Emit` from a replacement signal;
+  the rest (disconnecting, `EmitWith`) is only compiled where it is used.
+- `NineSliceBrush` can draw a region of a texture: `WithTexture` also takes a `TextureView`.
+- Widget updates: `IWidget::OnUpdate( const UpdateEvent& )` is called from `Scene::Tick` for widgets that ask for it with
+  `WidgetTraits::Update` or `IWidget::SetUpdateMode` (`EUpdateMode::Never`, `WhenVisible`, `Always`). Other widgets cost nothing.
+- `AnimationMixin` (so every widget) has `AddAnimation`, `FindAnimation`, `RemoveAnimation`, `PlayAnimation`,
+  `PauseAnimation`, `ResumeAnimation` and `StopAnimation`.
+- `RestartAnimation` (and `AnimationPlayer::Restart`) plays a clip from its start even if it is playing, without calling
+  `OnComplete` for the run it cuts short.
+- `AnimationClip::PauseWhileHidden` / `WithPauseWhileHidden` holds a clip still while its widget is hidden, e.g. for an
+  endless spinner. Off by default.
+- RatUI's own mixins (`DefaultWidgetMixins`) can be updated: `WidgetMixinBase::WantsUpdate`, `Update` and
+  `RequestUpdates`. A mixin added to a widget of your own can't: use `OnUpdate`.
+- `IWidget::WantsUpdate` tells whether a widget asks for updates (a hidden `WhenVisible` widget does, but gets no
+  `OnUpdate`).
+- `LayoutNode::IsVisibleInTree` tells whether a node and everything it is inside is visible.
+- `FreeType::FontCache::RegisterFontHandle` also takes the bytes of a font file, so the file isn't kept open (Windows
+  can't write to one that is) and fonts can come from an archive.
+
+### Changed
+
+- **Breaking:** `Scene` is made with a `UIContext` (`Scene scene{ ui };`), which must outlive it. `Scene::TextMetrics`,
+  `Scene::DefaultTheme` and `InputState::NavMap` moved to it, and `InputState::Config` is now `UIContext::Gestures`.
+- **Breaking:** a scene has one root widget. `Scene::RootWidget` is now `GetRootWidget()`, and `CreateRootWidget` asserts
+  if there is a root already: `Reset` the scene or destroy the root first. `CreateWidget` needs a parent.
+- **Breaking:** `Scene::CreateLayoutNode` takes the parent first, and needs one.
+- **Breaking:** `NineSliceBrush::Texture` is a `TextureView` instead of a `TextureHandle`. Read the handle from
+  `Texture.Handle`. `WithTexture( handle )` still draws the whole texture.
+- **Breaking:** `Callback` takes a signature, `Callback<void( int )>` instead of `Callback<int>`.
+- **Breaking:** `ButtonBaseWidget::OnClick`, `InputTextWidget::OnChanged` / `OnSubmit`,
+  `ScrollContainerWidget::OnScroll` and `AnimationClip::OnStart` / `OnComplete` / `OnLoop` are `Signal`s. Use
+  `Connect( button->OnClick, ... )` instead of assigning. The button's constructor still takes a callback. To replace
+  the targets instead of adding one, `DisconnectAll` first (this also removes the constructor's callback).
+- **Breaking:** `AnimationClip::WithOnStart` / `WithOnComplete` / `WithOnLoop` add a target instead of replacing the
+  previous one, so calling one twice on a clip calls both.
+- **Breaking:** `Observable::Subscribe` adds a subscriber instead of replacing the last one, and returns a
+  `Connection`. `Observable::Unsubscribe` removes one.
+- **Breaking:** `AnimationClip` is move-only: it used to be copyable. Build a clip from a function instead of copying
+  a preset, or in one expression: `AddClip( id, AnimationClip{}.WithDuration( 1.f ).AddTrack( ... ) )`.
+- **Breaking:** layout scratch memory grows on demand. `Scene::SetLayoutScratchSize` and `BumpAllocator` are removed, and
+  `LayoutContext::Allocator` is an `Arena&`.
+- **Breaking:** `LinearAggregate` and `LayoutResult::CachedLinear` are removed.
+- **Breaking:** animations advance in `Scene::Tick` instead of during paint, so they keep playing while a widget is
+  hidden or scrolled out of view. `Scene::Render` no longer takes a delta time and `PaintEvent::DeltaSeconds` is removed.
+- **Breaking:** a widget's clips are reached through those functions (`widget->PlayAnimation( id )`) instead of the `Animator` member,
+  and `AnimationClip` is played through an `AnimationPlayer` rather than directly.
+- Call `Scene::Tick` before `Scene::UpdateLayout`, so what an update or animation changes is laid out the same frame.
+- **Breaking:** `Scene::Reset` destroys the widgets at the start of the next `Tick`, `UpdateLayout` or `Render` instead of
+  at once, so it may be called from any widget's callback. Keep what their `OnDestroy` uses until then. It clears focus
+  and nav scopes at once, and keeps the key bindings and gesture settings, which it used to clear. Only the scene's destructor
+  destroys at once.
+- `Scene::Tick`, `UpdateLayout` and `Render` assert when called from a widget's callback, and do nothing without asserts:
+  they destroy widgets, which could be the one running.
+- `Scene::DestroyWidget` also takes effect at the next `Tick`, not only at the next `UpdateLayout` or `Render`.
+- `AnimationPlayer::AddClip` and `AddAnimation` replace a clip that has the same ID.
+- A widget's clips tick in the order they were added.
+- `AddAnimation` and `AnimationPlayer::AddClip` may be called at any time, including from a clip's callback or a track's
+  setter. A clip added or played from the callback of another of the widget's clips first advances on the next `Tick`. A
+  track's setter must not remove or replace its own clip.
+- CMake collects the library's sources itself.
+- A `FontHandle` keeps its font for good: `FreeType::FontCache::RegisterFontHandle` returns false if the handle is already
+  registered. For another font, register another handle.
+
+### Fixed
+
+- The core library and the FreeType backend reach `Optional`, `Array` and `HashMap` only through the container helpers
+  (`HasValue`/`Value`, `FindValue`, `Erase`, `Clear`, `Begin`/`End`, `PushBack`), so they build with containers set in
+  `RatUIContainerImpl.h` that have no std member functions.
+- A percent child's `SizeConstraints` count when a row or column shares out its leftover space.
+- A widget callback that creates a widget while the scene is destroyed no longer breaks it.
+- `Scene::SetFocus` no longer overrides focus that an `OnFocusLost` moved, or focuses a widget of a scene that one reset.
+- `Scene::Reset` from an input, geometry or scroll callback (e.g. `OnPress`) no longer uses freed memory.
+- `InputTextWidget` keeps its own `BorderThickness` (0 included) under a theme that has no `ButtonBorderThickness`, such as
+  one of only a font. It used to get a border of at least 1 from any theme.
+- `Invoke` deduces its signature from the callback alone, so it accepts lvalue arguments.
+- `AnimationClip::Delay` takes effect. It used to be ignored.
+- Playing a clip that is already playing leaves its repeat count alone.
+- Looping clips carry the time a frame runs past the end of a cycle into the next one, so they don't drift.
+- A clip with a zero duration ends on its end value instead of its start value.
+- A track's setter that stops its clip while the clip is starting leaves every track on its end value, and the clip
+  completes without `OnStart`. One that plays or restarts its clip leaves every track on its start value.
+- `EaseOutElastic` starts at 0 and overshoots by about a third. It used to jump to about -1.1 and overshoot twice as far.
+- A widget with no clips no longer allocates for them.
+
 ## [0.2.1] - 2026-11-29
 
 ### Changed

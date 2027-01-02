@@ -25,8 +25,8 @@ namespace RatUI
         using TextBuffer = TextEditModel::TextBuffer;
 
         Unique<ITextEditPolicy> Policy;
-        Callback<const String&> OnChanged; ///< Called with the new text (UTF-8) whenever it changes.
-        Callback<const String&> OnSubmit;  ///< Called with the text (UTF-8) when the policy commits (Enter in single-line mode).
+        Signal<void( const String& )> OnChanged; ///< Emitted with the new text (UTF-8) whenever it changes. A target that changes the text makes later targets see the new text twice.
+        Signal<void( const String& )> OnSubmit;  ///< Emitted with the text (UTF-8) when the policy commits (Enter in single-line mode).
 
         Unit CaretWidth{ 1.5_u }; ///< Also reserved after the text when measuring, so the caret fits.
         Unit MinWidth{ 120_u };
@@ -228,7 +228,9 @@ namespace RatUI
             // Holding Enter shouldn't submit again with every key repeat.
             if ( outcome.Commited && !a_Event.Repeat )
             {
-                if ( OnSubmit ) OnSubmit( m_Utf8 );
+                // A copy, so a target that changes the text (clearing the box) doesn't change what later ones get.
+                const String submitted = m_Utf8;
+                Emit( OnSubmit, submitted );
                 if ( IsEditing() ) // OnSubmit may have moved focus on.
                     reply.Disengage();
             }
@@ -349,7 +351,7 @@ namespace RatUI
         {
             m_Utf8 = Unicode::EncodeUTF8( m_Model.GetTextBuffer().data(), m_Model.GetTextBuffer().size() );
             InvalidateShaped();
-            if ( OnChanged ) OnChanged( m_Utf8 );
+            Emit( OnChanged, m_Utf8 );
         }
 
         /** @brief The text changed: reshape it. */
@@ -390,7 +392,7 @@ namespace RatUI
             if ( m_Shaped || !m_Scene )
                 return;
 
-            ITextMetrics* metrics = GetScene().TextMetrics;
+            ITextMetrics* metrics = GetScene().GetContext().TextMetrics;
             if ( !metrics )
                 return;
 
@@ -422,7 +424,7 @@ namespace RatUI
 
         Optional<ShapedText> Shape( StringView a_Text ) const
         {
-            ITextMetrics* metrics = m_Scene ? m_Scene->TextMetrics : nullptr;
+            ITextMetrics* metrics = m_Scene ? m_Scene->GetContext().TextMetrics : nullptr;
             if ( !metrics )
                 return NullOpt;
 
@@ -528,7 +530,9 @@ namespace RatUI
             RenderStyle     = a_Theme.GetTextStyle( ThemeKey::TextStyle::Default, RenderStyle );
             FillBrush       = a_Theme.GetBrush( ThemeKey::Brush::ButtonNormal, FillBrush );
             BorderColor     = a_Theme.GetColor( ThemeKey::Color::ButtonBorder, BorderColor );
-            BorderThickness = std::max( 1_u, a_Theme.GetMetric( ThemeKey::Metric::ButtonBorderThickness, BorderThickness ) );
+            // A theme without the metric (one of only a font) keeps the field's own thickness, 0 included.
+            if ( const Unit* borderThickness = a_Theme.TryGetMetric( ThemeKey::Metric::ButtonBorderThickness ) )
+                BorderThickness = std::max( 1_u, *borderThickness );
             Radius          = a_Theme.GetRadius( ThemeKey::Radii::Button, Radius );
             FocusRing.UpdateFromTheme( a_Theme );
             SelectionColor  = a_Theme.GetColor( ThemeKey::Color::TextSelection, SelectionColor );
@@ -568,7 +572,7 @@ namespace RatUI
             }
 
             if ( editing )
-                a_Event.Drawer.AddRect( GetCaretRect(), { .FillColor = CaretColor.value_or( RenderStyle.FillColor ) } );
+                a_Event.Drawer.AddRect( GetCaretRect(), { .FillColor = ( RatUI::HasValue( CaretColor ) ? RatUI::Value( CaretColor ) : RenderStyle.FillColor ) } );
 
             a_Event.Drawer.PopClipRect();
         }

@@ -116,7 +116,14 @@ namespace RatUI::FreeType
         bool IsValid() const { return m_Library != nullptr; }
         FT_Library GetLibrary() const { return m_Library; }
 
+        /**
+         * @brief Gives @p a_Handle its font for good, loaded from a file when it is first used. Register fonts before laying out text that uses them.
+         * @return False if the handle or path is empty, or the handle is already registered.
+         */
         bool RegisterFontHandle( FontHandle a_Handle, String a_FilePath );
+
+        /** @brief As above, from the bytes of a font file, which the cache keeps. */
+        bool RegisterFontHandle( FontHandle a_Handle, Array<u8> a_FileData );
 
         Font* GetFont( FontHandle a_Handle );
 
@@ -127,9 +134,11 @@ namespace RatUI::FreeType
         size CachedCount() const { return Size( m_Cache ); }
 
     private:
+        using FontData = Variant<String, Array<u8>>; ///< A file's path, or its bytes.
+
         FT_Library m_Library{ nullptr };
-        HashMap<FontHandle, Font>   m_Cache;
-        HashMap<FontHandle, String>  m_HandleToPath;
+        HashMap<FontHandle, Font>     m_Cache;   ///< A font loaded from bytes reads them in m_Sources, so it goes first.
+        HashMap<FontHandle, FontData> m_Sources;
     };
 
     /**

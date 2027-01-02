@@ -26,6 +26,16 @@ namespace
     constexpr f32 c_MinLayoutWidth  = 480.f;
     constexpr f32 c_MinLayoutHeight = 700.f;
 
+    /** @brief A file's bytes, or none if it can't be read. Unlike FreeType's, SDL's paths are UTF-8 on Windows too. */
+    Array<u8> ReadFile( const std::string& a_Path )
+    {
+        size_t    length = 0;
+        void*     data   = SDL_LoadFile( a_Path.c_str(), &length );
+        Array<u8> bytes( static_cast<const u8*>( data ), static_cast<const u8*>( data ) + length );
+        SDL_free( data );
+        return bytes;
+    }
+
     // -------------------------------------------------------------------------
     // SDL -> RatUI conversions
     // -------------------------------------------------------------------------
@@ -139,7 +149,7 @@ bool Application::Run( ExampleFactory a_MakeExample )
     m_Example   = a_MakeExample( *m_TextMetrics );
     // Arrows, Enter/Space and Escape drive keyboard navigation. The Scene offers keys to a focused
     // text field first and only navigates with the ones it leaves unhandled.
-    m_Example->GetScene().Input.NavMap.BindDefaultDesktop();
+    m_Example->GetScene().GetContext().NavMap.BindDefaultDesktop();
     m_LastTicks = SDL_GetTicks64();
 
 #ifdef __EMSCRIPTEN__
@@ -203,9 +213,22 @@ bool Application::Initialize()
         return false;
     }
 
+    // Resources/ sits next to the executable (in the browser, at /Resources), so the working directory doesn't matter.
+    std::string fontDir = "Resources/Fonts/";
+    if ( char* basePath = SDL_GetBasePath() )
+    {
+        fontDir = basePath + fontDir;
+        SDL_free( basePath );
+    }
+
     m_FontCache = MakeUnique<FreeType::FontCache>();
-    m_FontCache->RegisterFontHandle( Fonts::Roboto,    "Resources/Fonts/Roboto-Medium.ttf" );
-    m_FontCache->RegisterFontHandle( Fonts::Minecraft, "Resources/Fonts/Minecraft.ttf" );
+    m_FontCache->RegisterFontHandle( Fonts::Roboto,    ReadFile( fontDir + "Roboto-Medium.ttf" ) );
+    m_FontCache->RegisterFontHandle( Fonts::Minecraft, ReadFile( fontDir + "Minecraft.ttf" ) );
+    if ( !m_FontCache->GetOrLoadFont( Fonts::Roboto ) || !m_FontCache->GetOrLoadFont( Fonts::Minecraft ) )
+    {
+        SDL_SetError( "could not load the fonts in %s", fontDir.c_str() );
+        return false;
+    }
 
     m_TextMetrics = MakeUnique<FreeType::TextMetrics>( *m_FontCache );
     m_Atlas       = MakeUnique<GlyphAtlas>( *m_Renderer, *m_TextMetrics );
@@ -238,7 +261,7 @@ void Application::Frame()
     ProcessEvents();
 
     const u64 ticks        = SDL_GetTicks64();
-    const f32 deltaSeconds = ( ticks - m_LastTicks ) / 1000.f;
+    const f32 deltaSeconds = std::min( ( ticks - m_LastTicks ) / 1000.f, 0.1f ); // A stall (breakpoint, suspended app) would arrive as one huge step.
     m_LastTicks = ticks;
 
     int width, height;
@@ -248,8 +271,8 @@ void Application::Frame()
     // Update and lay out in Units...
     Scene& scene = m_Example->GetScene();
     m_Example->Update( deltaSeconds );
-    scene.UpdateLayout( { Unit{ width / pixelsPerUnit }, Unit{ height / pixelsPerUnit } } );
     scene.Tick( deltaSeconds );
+    scene.UpdateLayout( { Unit{ width / pixelsPerUnit }, Unit{ height / pixelsPerUnit } } );
 
     // Tell the platform where text is being typed, so it can place the IME's candidate window (in window coordinates).
     if ( const Optional<Rect<Unit>> caret = scene.GetTextInputRect() )
@@ -273,7 +296,7 @@ void Application::Frame()
     m_DrawList->SetDPIScale( pixelsPerUnit );
     m_DrawList->Clear();
     m_DrawList->SetDebugEnabled( m_DebugDraw );
-    scene.Render( *m_DrawList, deltaSeconds );
+    scene.Render( *m_DrawList );
     m_DrawList->Flush( *m_Renderer );
 
     SDL_GL_SwapWindow( m_Window );

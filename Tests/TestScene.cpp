@@ -3,14 +3,18 @@
 #include <RatUI/Widget/PanelWidget.h>
 #include <RatUI/Widget/SliderWidget.h>
 #include <RatUI/Widget/WidgetBuilder.h>
+#include <catch2/generators/catch_generators.hpp>
+#include <string_view>
 #include <type_traits>
+#include <utility>
 
 /**
  * @brief A vertical root panel with two fixed-size buttons that count their clicks.
  */
 struct ButtonSceneFixture
 {
-    RatUI::Scene  Scene;
+    RatUI::UIContext  UI;
+    RatUI::Scene  Scene{ UI };
     ButtonWidget* First{ nullptr };
     ButtonWidget* Second{ nullptr };
     int           FirstClicks{ 0 };
@@ -179,7 +183,7 @@ TEST_CASE( "Scene: a lifted touch is forgotten once it can't continue a multi-pr
     fixture.Touch( 7, { 50_u, 75_u }, false );
     REQUIRE( FindValue( fixture.Scene.Input.PointerStates, PointerID{ 7 } ) != nullptr );
 
-    fixture.Scene.Tick( fixture.Scene.Input.Config.MultiPressWindowSeconds + 0.1 );
+    fixture.Scene.Tick( fixture.Scene.GetContext().Gestures.MultiPressWindowSeconds + 0.1 );
     REQUIRE( FindValue( fixture.Scene.Input.PointerStates, PointerID{ 7 } ) == nullptr );
     REQUIRE( FindValue( fixture.Scene.Input.PointerStates, c_MousePointerID ) != nullptr );
 }
@@ -205,7 +209,8 @@ TEST_CASE( "Scene: a destroyed widget's capture lasts until the pointer is relea
 
 TEST_CASE( "SliderWidget: a drag starts where the pointer presses and follows only that pointer", "[Scene]" )
 {
-    RatUI::Scene scene;
+    RatUI::UIContext ui;
+    RatUI::Scene scene{ ui };
     PanelWidget* root = scene.CreateRootWidget<PanelWidget>();
     root->GetLayout().LayoutType( ELayoutType::Vertical ).Padding( Edges::All( 10_u ) );
     SliderWidget* slider = scene.CreateWidget<SliderWidget>( root->GetLayoutID(), 0.f, 1.f, 0.f );
@@ -261,7 +266,7 @@ namespace
 TEST_CASE( "Scene: a full-screen node keeps its children inside the safe area", "[Scene][SafeArea]" )
 {
     ButtonSceneFixture fixture;
-    PanelWidget* root = fixture.Scene.GetWidget<PanelWidget>( fixture.Scene.RootWidget );
+    PanelWidget* root = fixture.Scene.GetWidget<PanelWidget>( fixture.Scene.GetRootWidget() );
     root->GetLayout().SafeAreaEdges( ESafeAreaEdges::All );
 
     // One UpdateLayout is enough, with nothing marked dirty: the cache is keyed on the safe area reaching each node.
@@ -278,7 +283,8 @@ TEST_CASE( "Scene: a full-screen node keeps its children inside the safe area", 
 
 TEST_CASE( "Scene: an opted-in node is inset by the full remaining safe area wherever it sits", "[Scene][SafeArea]" )
 {
-    RatUI::Scene scene;
+    RatUI::UIContext ui;
+    RatUI::Scene scene{ ui };
     PanelWidget* root = scene.CreateRootWidget<PanelWidget>();
     root->GetLayout().LayoutType( ELayoutType::Vertical );
 
@@ -299,7 +305,8 @@ TEST_CASE( "Scene: an opted-in node is inset by the full remaining safe area whe
 
 TEST_CASE( "Scene: nested safe-area nodes don't inset twice", "[Scene][SafeArea]" )
 {
-    RatUI::Scene scene;
+    RatUI::UIContext ui;
+    RatUI::Scene scene{ ui };
     PanelWidget* root = scene.CreateRootWidget<PanelWidget>();
     root->GetLayout().SafeAreaEdges( ESafeAreaEdges::All );
     PanelWidget* inner = AddFillPanel( scene, root->GetLayoutID() );
@@ -318,7 +325,7 @@ TEST_CASE( "Scene: nested safe-area nodes don't inset twice", "[Scene][SafeArea]
 TEST_CASE( "Scene: a node only clears the safe area on the edges it asks for", "[Scene][SafeArea]" )
 {
     ButtonSceneFixture fixture;
-    PanelWidget* root = fixture.Scene.GetWidget<PanelWidget>( fixture.Scene.RootWidget );
+    PanelWidget* root = fixture.Scene.GetWidget<PanelWidget>( fixture.Scene.GetRootWidget() );
     root->GetLayout().SafeAreaEdges( ESafeAreaEdges::Bottom );
 
     fixture.Scene.SetSafeArea( Edges::All( 40_u ) );
@@ -330,7 +337,8 @@ TEST_CASE( "Scene: a node only clears the safe area on the edges it asks for", "
 
 TEST_CASE( "Scene: a full-screen background beside the inset content reaches the screen's edges", "[Scene][SafeArea]" )
 {
-    RatUI::Scene scene;
+    RatUI::UIContext ui;
+    RatUI::Scene scene{ ui };
     PanelWidget* root = scene.CreateRootWidget<PanelWidget>();
     PanelWidget* background = AddFillPanel( scene, root->GetLayoutID() );
     PanelWidget* content = AddFillPanel( scene, root->GetLayoutID() );
@@ -370,7 +378,7 @@ TEST_CASE( "Scene: a pen that Tick has forgotten doesn't hover what layout moves
     fixture.Second->GetLayout().Visibility( EVisibility::Hidden ); // So hover isn't left over from the pen.
     fixture.Scene.UpdateLayout( { 400_u, 300_u } );
 
-    fixture.Scene.Tick( fixture.Scene.Input.Config.MultiPressWindowSeconds + 0.1 );
+    fixture.Scene.Tick( fixture.Scene.GetContext().Gestures.MultiPressWindowSeconds + 0.1 );
     REQUIRE( FindValue( fixture.Scene.Input.PointerStates, PointerID{ 7 } ) == nullptr );
 
     // Layout moves the first button under where the pen was: nothing hovers it.
@@ -399,7 +407,8 @@ namespace
 
 TEST_CASE( "Scene: hover follows layout moving widgets under a still mouse, without a pointer move", "[Scene]" )
 {
-    RatUI::Scene scene;
+    RatUI::UIContext ui;
+    RatUI::Scene scene{ ui };
     PanelWidget* root = scene.CreateRootWidget<PanelWidget>();
     root->GetLayout().LayoutType( ELayoutType::Vertical );
 
@@ -430,7 +439,8 @@ TEST_CASE( "Scene: hover follows layout moving widgets under a still mouse, with
 
 TEST_CASE( "Scene: hover leaves a widget hidden under a still mouse, though no layout runs", "[Scene]" )
 {
-    RatUI::Scene scene;
+    RatUI::UIContext ui;
+    RatUI::Scene scene{ ui };
     PanelWidget* root = scene.CreateRootWidget<PanelWidget>();
     MoveCountingButton* button = scene.CreateWidget<MoveCountingButton>( root->GetLayoutID() );
     button->GetLayout().FixedWidth( 100_u ).FixedHeight( 40_u );
@@ -460,7 +470,7 @@ TEST_CASE( "IWidget: the focus policy decides focus, and making a focused widget
     REQUIRE( fixture.Scene.GetFocusedNode() == c_InvalidNodeID );
 
     // Navigation now skips it.
-    fixture.Scene.Input.NavMap.BindDefaultDesktop();
+    fixture.Scene.GetContext().NavMap.BindDefaultDesktop();
     fixture.Scene.DispatchInputEvent( { .Device = EDeviceID::Keyboard, .Payload = ButtonEvent{ .Button = EButtonID::KeyTab, .Pressed = true } } );
     REQUIRE( fixture.Scene.GetFocusedNode() == fixture.Second->GetLayoutID() );
 }
@@ -515,8 +525,8 @@ TEST_CASE( "TextClipRect: clips at the node's edge only on the axis the text ove
 
 TEST_CASE( "Scene: OnGeometryChanged is called for widgets that ask, when layout changes their size", "[Scene]" )
 {
-    NavFixture   f;
     ProbeCounts  plain, asked;
+    NavFixture   f;
     f.Scene.CreateWidget<ProbeWidget>( f.Root->GetLayoutID(), plain );
     ProbeWidget* probe = f.Scene.CreateWidget<ProbeWidget>( f.Root->GetLayoutID(), asked );
     probe->GetLayout().NotifyGeometry = true;
@@ -544,8 +554,8 @@ TEST_CASE( "Scene: OnGeometryChanged is called for widgets that ask, when layout
 
 TEST_CASE( "Scene: a layout change made in OnGeometryChanged is laid out before UpdateLayout returns", "[Scene]" )
 {
-    NavFixture    f;
     ProbeCounts   counts;
+    NavFixture    f;
     ProbeWidget*  probe  = f.Scene.CreateWidget<ProbeWidget>( f.Root->GetLayoutID(), counts );
     probe->GetLayout().NotifyGeometry = true;
     ButtonWidget* button = f.AddButton( f.Root->GetLayoutID() );
@@ -562,8 +572,8 @@ TEST_CASE( "Scene: a layout change made in OnGeometryChanged is laid out before 
 
 TEST_CASE( "Scene: layout only runs when something changed", "[Scene]" )
 {
-    NavFixture    f;
     ProbeCounts   counts;
+    NavFixture    f;
     ProbeWidget*  probe  = f.Scene.CreateWidget<ProbeWidget>( f.Root->GetLayoutID(), counts );
     ButtonWidget* first  = f.AddButton( f.Root->GetLayoutID() );
     ButtonWidget* second = f.AddButton( f.Root->GetLayoutID() );
@@ -619,21 +629,17 @@ TEST_CASE( "Scene: layout only runs when something changed", "[Scene]" )
     }
 }
 
-TEST_CASE( "Scene: a root other than the one last laid out is laid out, even at the same size", "[Scene]" )
+TEST_CASE( "Scene: a root made after Reset is laid out, even at the same size", "[Scene]" )
 {
-    RatUI::Scene scene;
-    PanelWidget* first  = scene.CreateRootWidget<PanelWidget>();
-    PanelWidget* second = scene.CreateRootWidget<PanelWidget>();
+    RatUI::UIContext ui;
+    RatUI::Scene     scene{ ui };
+    scene.CreateRootWidget<PanelWidget>();
     scene.UpdateLayout( { 800_u, 600_u } );
 
-    scene.RootWidget = first->GetLayoutID();
+    scene.Reset();
+    PanelWidget* root = scene.CreateRootWidget<PanelWidget>();
     scene.UpdateLayout( { 800_u, 600_u } );
-    scene.UpdateLayout( { 1280_u, 720_u } );
-
-    // The second root was last laid out at the old size, and nothing in it is dirty.
-    scene.RootWidget = second->GetLayoutID();
-    scene.UpdateLayout( { 1280_u, 720_u } );
-    REQUIRE_VEC2( second->GetLayout().Layout.SceneRect.Size, 1280.f, 720.f );
+    REQUIRE_VEC2( root->GetLayout().Layout.SceneRect.Size, 800.f, 600.f );
 }
 
 // ============================================================================
@@ -642,8 +648,8 @@ TEST_CASE( "Scene: a root other than the one last laid out is laid out, even at 
 
 TEST_CASE( "Scene: destroying the focused, engaged widget tells it and leaves no focus behind", "[Scene]" )
 {
-    NavFixture   f;
     ProbeCounts  counts;
+    NavFixture   f;
     ProbeWidget* probe = f.Scene.CreateWidget<ProbeWidget>( f.Root->GetLayoutID(), counts,
                                                            WidgetTraits{ .Focus = EFocusPolicy::All, .Interactable = true, .Engageable = true } );
     const NodeID id = probe->GetLayoutID();
@@ -894,7 +900,8 @@ TEST_CASE( "Scene: layout that never settles stops after a few passes and carrie
 
 TEST_CASE( "Scene: a collapsed root is laid out once, then left alone", "[Scene]" )
 {
-    RatUI::Scene scene;
+    RatUI::UIContext ui;
+    RatUI::Scene scene{ ui };
     PanelWidget* root = scene.CreateRootWidget<PanelWidget>();
     scene.CreateWidget<PanelWidget>( root->GetLayoutID() );
     root->GetLayout().Visibility( EVisibility::Collapsed );
@@ -918,10 +925,10 @@ TEST_CASE( "Scene: a collapsed root is laid out once, then left alone", "[Scene]
 
 TEST_CASE( "Scene: a watched node without a widget is reported to the widget it is inside", "[Scene]" )
 {
-    NavFixture   f;
     ProbeCounts  counts;
+    NavFixture   f;
     ProbeWidget* probe = f.Scene.CreateWidget<ProbeWidget>( f.Root->GetLayoutID(), counts );
-    LayoutNode&  inner = f.Scene.CreateLayoutNode( {}, probe->GetLayoutID() );
+    LayoutNode&  inner = f.Scene.CreateLayoutNode( probe->GetLayoutID() );
     inner.FixedWidth( 30_u ).FixedHeight( 10_u );
     inner.NotifyGeometry = true;
 
@@ -935,11 +942,11 @@ TEST_CASE( "Scene: a watched node without a widget is reported to the widget it 
 
 TEST_CASE( "Scene: a content size change is reported with what it was", "[Scene]" )
 {
-    NavFixture   f;
     ProbeCounts  counts;
+    NavFixture   f;
     ProbeWidget* probe = f.Scene.CreateWidget<ProbeWidget>( f.Root->GetLayoutID(), counts );
     probe->GetLayout().FixedWidth( 100_u ).FixedHeight( 100_u ).NotifyGeometry = true;
-    LayoutNode& inner = f.Scene.CreateLayoutNode( {}, probe->GetLayoutID() );
+    LayoutNode& inner = f.Scene.CreateLayoutNode( probe->GetLayoutID() );
     inner.FixedWidth( 10_u ).FixedHeight( 10_u );
 
     GeometryEvent last;
@@ -957,8 +964,8 @@ TEST_CASE( "Scene: a content size change is reported with what it was", "[Scene]
 
 TEST_CASE( "Scene: a node that changes in several passes of one layout is reported once, against where it started", "[Scene]" )
 {
-    NavFixture   f;
     ProbeCounts  counts;
+    NavFixture   f;
     ProbeWidget* probe = f.Scene.CreateWidget<ProbeWidget>( f.Root->GetLayoutID(), counts );
     probe->GetLayout().LayoutType( ELayoutType::Vertical ).FixedWidth( 50_u ).NotifyGeometry = true;
     f.Scene.CreateWidget<SceneWrappingProbe>( probe->GetLayoutID() )->GetLayout().FlexWidth().SizeConstraints( Constraints{ .Max = { 40_u, Limits<Unit>::max() } } );
@@ -979,7 +986,7 @@ TEST_CASE( "Scene: destroying a widget destroys every descendant, widgets and ba
     PanelWidget* outer = f.Scene.CreateWidget<PanelWidget>( f.Root->GetLayoutID() );
     PanelWidget* inner = f.Scene.CreateWidget<PanelWidget>( outer->GetLayoutID() );
     f.AddButton( inner->GetLayoutID() );
-    f.Scene.CreateLayoutNode( {}, inner->GetLayoutID() );
+    f.Scene.CreateLayoutNode( inner->GetLayoutID() );
     f.Layout();
 
     Array<NodeID> descendants;
@@ -1037,7 +1044,8 @@ TEST_CASE( "Scene: a mouse press without a pointer ID is cancelled by leaving th
 
 TEST_CASE( "Scene: releasing over a clipped part of a button doesn't click it", "[Scene]" )
 {
-    RatUI::Scene scene;
+    RatUI::UIContext ui;
+    RatUI::Scene scene{ ui };
     PanelWidget* root = scene.CreateRootWidget<PanelWidget>();
     PanelWidget* clip = scene.CreateWidget<PanelWidget>( root->GetLayoutID() );
     clip->GetLayout().FixedWidth( 100_u ).FixedHeight( 30_u );
@@ -1081,25 +1089,28 @@ TEST_CASE( "Scene: a widget under a bare layout node is painted", "[Scene]" )
     GlyphAtlas            atlas{ renderer, textMetrics };
     DrawList              drawer{ atlas };
 
-    RatUI::Scene scene;
+    RatUI::UIContext ui;
+
+    RatUI::Scene scene{ ui };
     PanelWidget* root  = scene.CreateRootWidget<PanelWidget>();
-    LayoutNode&  outer = scene.CreateLayoutNode( {}, root->GetLayoutID() );
-    LayoutNode&  inner = scene.CreateLayoutNode( {}, outer.ID );
+    LayoutNode&  outer = scene.CreateLayoutNode( root->GetLayoutID() );
+    LayoutNode&  inner = scene.CreateLayoutNode( outer.ID );
     int          paints = 0;
     scene.CreateWidget<PaintProbe>( inner.ID, paints );
     scene.UpdateLayout( { 400_u, 300_u } );
 
-    scene.Render( drawer, 0.f );
+    scene.Render( drawer );
     REQUIRE( paints == 1 );
 
     outer.Visibility( EVisibility::Hidden );
-    scene.Render( drawer, 0.f );
+    scene.Render( drawer );
     REQUIRE( paints == 1 );
 }
 
 TEST_CASE( "Builder: WithDebugName names the widget, and compiles without DebugMixin", "[Scene]" )
 {
-    RatUI::Scene scene;
+    RatUI::UIContext ui;
+    RatUI::Scene scene{ ui };
     PanelWidget* root = scene.CreateRootWidget<PanelWidget>();
 
     Builder<PanelWidget> builder( scene, root->GetLayoutID() );
@@ -1132,7 +1143,7 @@ struct PointerOwnerFixture : ButtonSceneFixture
 TEST_CASE( "Scene: the pointer is the UI's over an interactable widget, whatever the widget does with it", "[Scene]" )
 {
     PointerOwnerFixture f;
-    IWidget*            root = f.Scene.GetWidget( f.Scene.RootWidget );
+    IWidget*            root = f.Scene.GetWidget( f.Scene.GetRootWidget() );
 
     // A panel passes the pointer through to the game by default.
     REQUIRE_FALSE( f.Move( f.c_OnPanel ) );
@@ -1268,7 +1279,7 @@ struct PointerProbe : IWidget
 TEST_CASE( "Scene: widgets don't hear a pointer whose press began outside the UI", "[Scene]" )
 {
     PointerOwnerFixture f;
-    PointerProbe*       probe = f.Scene.CreateWidget<PointerProbe>( f.Scene.RootWidget );
+    PointerProbe*       probe = f.Scene.CreateWidget<PointerProbe>( f.Scene.GetRootWidget() );
     probe->GetLayout().FixedWidth( 100_u ).FixedHeight( 40_u );
     f.Scene.UpdateLayout( { 400_u, 300_u } );
     const Vec2<Unit> onProbe{ 50_u, 130_u };
@@ -1317,7 +1328,7 @@ struct WheelProbe : IWidget
 TEST_CASE( "Scene: the wheel is the game's during a press that began outside the UI", "[Scene]" )
 {
     PointerOwnerFixture f;
-    WheelProbe*         probe = f.Scene.CreateWidget<WheelProbe>( f.Scene.RootWidget );
+    WheelProbe*         probe = f.Scene.CreateWidget<WheelProbe>( f.Scene.GetRootWidget() );
     probe->GetLayout().FixedWidth( 100_u ).FixedHeight( 40_u );
     f.Scene.UpdateLayout( { 400_u, 300_u } );
 
@@ -1383,7 +1394,8 @@ TEST_CASE( "Scene: a button event moves hover to where it happened", "[Scene]" )
 
 TEST_CASE( "SliderWidget: a thumb grabbed off its centre doesn't jump", "[Scene]" )
 {
-    RatUI::Scene scene;
+    RatUI::UIContext ui;
+    RatUI::Scene scene{ ui };
     PanelWidget* root = scene.CreateRootWidget<PanelWidget>();
     root->GetLayout().LayoutType( ELayoutType::Vertical ).Padding( Edges::All( 10_u ) );
     SliderWidget* slider = scene.CreateWidget<SliderWidget>( root->GetLayoutID(), 0.f, 1.f, 0.5f );
@@ -1411,8 +1423,8 @@ TEST_CASE( "SliderWidget: a thumb grabbed off its centre doesn't jump", "[Scene]
 TEST_CASE( "Scene: a wheel gesture stays with the widget that took its first notch", "[Scene]" )
 {
     PointerOwnerFixture f;
-    WheelProbe*         upper = f.Scene.CreateWidget<WheelProbe>( f.Scene.RootWidget );
-    WheelProbe*         lower = f.Scene.CreateWidget<WheelProbe>( f.Scene.RootWidget );
+    WheelProbe*         upper = f.Scene.CreateWidget<WheelProbe>( f.Scene.GetRootWidget() );
+    WheelProbe*         lower = f.Scene.CreateWidget<WheelProbe>( f.Scene.GetRootWidget() );
     upper->GetLayout().FixedWidth( 100_u ).FixedHeight( 40_u );
     lower->GetLayout().FixedWidth( 100_u ).FixedHeight( 40_u );
     f.Scene.UpdateLayout( { 400_u, 300_u } );
@@ -1434,7 +1446,7 @@ TEST_CASE( "Scene: a wheel gesture stays with the widget that took its first not
     REQUIRE( lower->Scrolls == 0 );
 
     // A pause ends it.
-    f.Scene.Tick( f.Scene.Input.Config.WheelLatchSeconds + 0.1 );
+    f.Scene.Tick( f.Scene.GetContext().Gestures.WheelLatchSeconds + 0.1 );
     wheel();
     REQUIRE( upper->Scrolls == 2 );
     REQUIRE( lower->Scrolls == 1 );
@@ -1445,22 +1457,9 @@ TEST_CASE( "Scene: IsOver is true for the widget under a position and the widget
     PointerOwnerFixture f;
 
     REQUIRE( f.Scene.IsOver( f.First->GetLayoutID(), f.c_OnButton ) );
-    REQUIRE( f.Scene.IsOver( f.Scene.RootWidget, f.c_OnButton ) );
+    REQUIRE( f.Scene.IsOver( f.Scene.GetRootWidget(), f.c_OnButton ) );
     REQUIRE_FALSE( f.Scene.IsOver( f.Second->GetLayoutID(), f.c_OnButton ) );
     REQUIRE_FALSE( f.Scene.IsOver( f.First->GetLayoutID(), f.c_Outside ) );
-}
-
-TEST_CASE( "Scene: layout runs in the scratch size it is given", "[Scene]" )
-{
-    RatUI::Scene scene;
-    scene.SetLayoutScratchSize( 64 * 1024 );
-    PanelWidget* root  = scene.CreateRootWidget<PanelWidget>();
-    PanelWidget* child = scene.CreateWidget<PanelWidget>( root->GetLayoutID() );
-    child->GetLayout().FixedWidth( 100_u ).FixedHeight( 50_u );
-    scene.UpdateLayout( { 400_u, 300_u } );
-
-    REQUIRE( child->GetLayout().Layout.SceneRect.Size[0].ToFloat() == 100.f );
-    REQUIRE( child->GetLayout().Layout.SceneRect.Size[1].ToFloat() == 50.f );
 }
 
 TEST_CASE( "Input: IsKeyboardButton is true for keys only", "[Scene]" )
@@ -1471,29 +1470,504 @@ TEST_CASE( "Input: IsKeyboardButton is true for keys only", "[Scene]" )
     REQUIRE_FALSE( IsKeyboardButton( EButtonID::GamepadA ) );
 }
 
+TEST_CASE( "Scene: Reset gives every widget its OnDestroy at the next layout, the destructor at once", "[Scene]" )
+{
+    ProbeCounts counts;
+    {
+        RatUI::UIContext ui;
+        RatUI::Scene scene{ ui };
+        ProbeWidget* root = scene.CreateRootWidget<ProbeWidget>( counts );
+        scene.CreateWidget<ProbeWidget>( root->GetLayoutID(), counts );
+
+        scene.Reset();
+        REQUIRE( counts.Destroyed == 0 );
+        REQUIRE( scene.GetWidget( scene.GetRootWidget() ) == nullptr );
+
+        scene.CreateRootWidget<ProbeWidget>( counts );
+        scene.UpdateLayout( { 400_u, 300_u } );
+        REQUIRE( counts.Destroyed == 2 );
+        REQUIRE( scene.GetWidget( scene.GetRootWidget() ) != nullptr );
+    }
+    REQUIRE( counts.Destroyed == 3 );
+}
+
 namespace
 {
-    struct DestroyProbe : PanelWidget
+    struct SpawnOnDestroy : PanelWidget
     {
-        int* Destroyed{ nullptr };
-        void OnDestroy() override { ++*Destroyed; }
+        ProbeCounts* Counts{ nullptr };
+        void OnDestroy() override { GetScene().CreateRootWidget<ProbeWidget>( *Counts ); }
     };
 }
 
-TEST_CASE( "Scene: Reset and the destructor give every widget its OnDestroy", "[Scene]" )
+TEST_CASE( "Scene: a widget an OnDestroy creates while the scene is destroyed gets its OnDestroy too", "[Scene]" )
 {
+    ProbeCounts counts;
+    {
+        RatUI::UIContext ui;
+        RatUI::Scene scene{ ui };
+        scene.CreateRootWidget<SpawnOnDestroy>()->Counts = &counts;
+    }
+    REQUIRE( counts.Destroyed == 1 );
+}
+
+TEST_CASE( "Scene: a widget an OnDestroy creates after Reset is kept", "[Scene]" )
+{
+    ProbeCounts  counts;
+    RatUI::UIContext ui;
+    RatUI::Scene scene{ ui };
+    scene.CreateRootWidget<SpawnOnDestroy>()->Counts = &counts;
+
+    scene.Reset();
+    scene.UpdateLayout( { 400_u, 300_u } );
+    scene.UpdateLayout( { 400_u, 300_u } );
+    REQUIRE( counts.Destroyed == 0 );
+    REQUIRE( scene.GetWidget<ProbeWidget>( scene.GetRootWidget() ) != nullptr );
+}
+
+TEST_CASE( "Scene: the destructor ends when an OnDestroy always creates another widget", "[Scene]" )
+{
+    struct Respawning : IWidget
+    {
+        int* Destroyed{ nullptr };
+
+        void OnDestroy() override
+        {
+            ++*Destroyed;
+            GetScene().CreateRootWidget<Respawning>()->Destroyed = Destroyed;
+        }
+    };
+
     int destroyed = 0;
     {
-        RatUI::Scene  scene;
-        DestroyProbe* root = scene.CreateRootWidget<DestroyProbe>();
-        root->Destroyed    = &destroyed;
-        scene.CreateWidget<DestroyProbe>( root->GetLayoutID() )->Destroyed = &destroyed;
-
-        scene.Reset();
-        REQUIRE( destroyed == 2 );
-        REQUIRE( scene.GetWidget( scene.RootWidget ) == nullptr );
-
-        scene.CreateRootWidget<DestroyProbe>()->Destroyed = &destroyed;
+        RatUI::UIContext ui;
+        RatUI::Scene scene{ ui };
+        scene.CreateRootWidget<Respawning>()->Destroyed = &destroyed;
     }
-    REQUIRE( destroyed == 3 );
+    REQUIRE( destroyed > 1 );
+}
+
+TEST_CASE( "Scene: an OnDestroy that creates a widget inside itself gets that widget destroyed too", "[Scene]" )
+{
+    struct Nesting : IWidget
+    {
+        ProbeCounts* Counts{ nullptr };
+        void OnDestroy() override { GetScene().CreateWidget<ProbeWidget>( GetLayoutID(), *Counts ); }
+    };
+
+    ProbeCounts  counts;
+    RatUI::UIContext ui;
+    RatUI::Scene scene{ ui };
+    scene.CreateRootWidget<Nesting>()->Counts = &counts;
+    scene.Reset();
+    scene.UpdateLayout( { 400_u, 300_u } );
+    REQUIRE( counts.Destroyed == 1 );
+}
+
+namespace
+{
+    /** @brief Runs Action, once, from the callback called Trigger. */
+    struct TriggerProbe : ProbeWidget
+    {
+        const char*      Trigger;
+        Callback<void()> Action;
+
+        TriggerProbe( ProbeCounts& a_Counts, const char* a_Trigger, Callback<void()> a_Action )
+            : ProbeWidget( a_Counts, WidgetTraits{ .Focus = EFocusPolicy::All, .Interactable = true } )
+            , Trigger( a_Trigger )
+            , Action( std::move( a_Action ) )
+        {}
+
+        void Fire( std::string_view a_Name )
+        {
+            if ( a_Name == Trigger && IsBound( Action ) )
+                Invoke( std::exchange( Action, {} ) );
+        }
+
+        Reply OnPointerEnter( const PointerEvent& ) override { Fire( "OnPointerEnter" ); return Reply::Handled(); }
+        Reply OnPointerExit( const PointerEvent& ) override { Fire( "OnPointerExit" ); return Reply::Handled(); }
+        Reply OnButtonPressed( const ButtonEvent& ) override { Fire( "OnButtonPressed" ); return Reply::Handled(); }
+        Reply OnButtonReleased( const ButtonEvent& ) override { Fire( "OnButtonReleased" ); return Reply::Handled(); }
+        Reply OnPress( const PressEvent& ) override { Fire( "OnPress" ); return Reply::Handled(); }
+        Reply OnDragStart( const DragEvent& ) override { Fire( "OnDragStart" ); return Reply::Handled(); }
+        Reply OnDragMove( const DragEvent& ) override { Fire( "OnDragMove" ); return Reply::Handled(); }
+        Reply OnDragEnd( const DragEvent& ) override { Fire( "OnDragEnd" ); return Reply::Handled(); }
+        void OnFocusLost( const FocusEvent& a_Event ) override { ProbeWidget::OnFocusLost( a_Event ); Fire( "OnFocusLost" ); }
+        void OnDestroy() override { ProbeWidget::OnDestroy(); Fire( "OnDestroy" ); }
+    };
+}
+
+TEST_CASE( "Scene: any input callback can reset the scene and build a new one", "[Scene]" )
+{
+    const char* trigger = GENERATE( "OnPointerEnter", "OnPointerExit", "OnButtonPressed", "OnButtonReleased", "OnPress",
+                                    "OnDragStart", "OnDragMove", "OnDragEnd" );
+    CAPTURE( trigger );
+
+    ProbeCounts         old, fresh;
+    int                 destroyedInside = -1;
+    PointerOwnerFixture f;
+    TriggerProbe*       probe = f.Scene.CreateWidget<TriggerProbe>( f.Scene.GetRootWidget(), old, trigger, [&]
+    {
+        f.Scene.Reset();
+        f.Scene.CreateRootWidget<ProbeWidget>( fresh );
+        destroyedInside = old.Destroyed;
+    } );
+    probe->GetLayout().FixedWidth( 100_u ).FixedHeight( 40_u );
+    f.Scene.UpdateLayout( { 400_u, 300_u } );
+
+    const Vec2<Unit> onProbe{ 20_u, 130_u };
+    f.Move( onProbe );
+    f.Button( onProbe, true );
+    f.Button( onProbe, false );
+    f.Button( onProbe, true );
+    f.Move( { 80_u, 130_u } );
+    f.Move( { 90_u, 130_u } );
+    f.Button( { 90_u, 130_u }, false );
+    f.Move( f.c_Outside );
+    REQUIRE( destroyedInside == 0 );
+
+    f.Scene.UpdateLayout( { 400_u, 300_u } );
+    REQUIRE( old.Destroyed == 1 );
+    REQUIRE( fresh.Destroyed == 0 );
+    REQUIRE( f.Scene.GetWidget<ProbeWidget>( f.Scene.GetRootWidget() ) != nullptr );
+}
+
+TEST_CASE( "Scene: a geometry handler can reset the scene, and the new one is laid out by the same UpdateLayout", "[Scene]" )
+{
+    ProbeCounts  old, fresh;
+    RatUI::UIContext ui;
+    RatUI::Scene scene{ ui };
+    PanelWidget* root = scene.CreateRootWidget<PanelWidget>();
+    int          resets = 0;
+    for ( int i = 0; i < 2; ++i )
+    {
+        ProbeWidget* probe = scene.CreateWidget<ProbeWidget>( root->GetLayoutID(), old );
+        probe->GetLayout().NotifyGeometry = true;
+        probe->OnGeometry = [&]( const GeometryEvent& )
+        {
+            if ( ++resets > 1 )
+                return;
+            scene.Reset();
+            scene.CreateRootWidget<ProbeWidget>( fresh );
+        };
+    }
+
+    scene.UpdateLayout( { 400_u, 300_u } );
+    REQUIRE( resets == 2 ); // The second is still told.
+    REQUIRE( old.Destroyed == 0 );
+    REQUIRE_RECT( scene.GetLayoutNode( scene.GetRootWidget() )->Layout.SceneRect, 0.f, 0.f, 400.f, 300.f );
+    REQUIRE_FALSE( scene.IsLayoutPending() );
+
+    scene.UpdateLayout( { 400_u, 300_u } );
+    REQUIRE( old.Destroyed == 2 );
+    REQUIRE( fresh.Destroyed == 0 );
+}
+
+TEST_CASE( "Scene: focus an OnFocusLost moves isn't overridden by the SetFocus that called it", "[Scene]" )
+{
+    ProbeCounts        old, fresh;
+    const WidgetTraits focusable{ .Focus = EFocusPolicy::All };
+    RatUI::UIContext   ui;
+    RatUI::Scene       scene{ ui };
+    const NodeID       root    = scene.CreateRootWidget<PanelWidget>()->GetLayoutID();
+    const NodeID       target  = scene.CreateWidget<ProbeWidget>( root, old, focusable )->GetLayoutID();
+    NodeID             focused = c_InvalidNodeID;
+    Callback<void()>   action;
+
+    SECTION( "to another widget" )
+    {
+        focused = scene.CreateWidget<ProbeWidget>( root, fresh, focusable )->GetLayoutID();
+        action  = [&] { scene.SetFocus( focused ); };
+    }
+    SECTION( "to a widget of a new scene" )
+    {
+        action = [&]
+        {
+            scene.Reset();
+            focused = scene.CreateRootWidget<ProbeWidget>( fresh, focusable )->GetLayoutID();
+            scene.SetFocus( focused );
+        };
+    }
+    SECTION( "to nothing, by a reset" )
+    {
+        action = [&] { scene.Reset(); };
+    }
+
+    scene.SetFocus( scene.CreateWidget<TriggerProbe>( root, old, "OnFocusLost", action )->GetLayoutID() );
+    scene.SetFocus( target );
+    REQUIRE( scene.GetFocusedNode() == focused );
+
+    scene.UpdateLayout( { 400_u, 300_u } );
+    REQUIRE( scene.GetFocusedNode() == focused );
+    REQUIRE( old.FocusLost == 1 );
+    REQUIRE( fresh.FocusLost == 0 );
+}
+
+TEST_CASE( "Scene: Reset from OnFocusLost or OnDestroy runs it once", "[Scene]" )
+{
+    ProbeCounts  counts;
+    RatUI::UIContext ui;
+    RatUI::Scene scene{ ui };
+    int          fired = 0;
+    const auto   reset = [&] { ++fired; scene.Reset(); };
+
+    SECTION( "OnFocusLost" )
+    {
+        scene.SetFocus( scene.CreateRootWidget<TriggerProbe>( counts, "OnFocusLost", reset )->GetLayoutID() );
+        scene.ClearFocus();
+        REQUIRE( counts.FocusLost == 1 );
+    }
+    SECTION( "OnFocusLost of a widget being destroyed" )
+    {
+        const NodeID id = scene.CreateRootWidget<TriggerProbe>( counts, "OnFocusLost", reset )->GetLayoutID();
+        scene.SetFocus( id );
+        scene.DestroyWidget( id );
+    }
+    SECTION( "OnDestroy" )
+    {
+        scene.DestroyWidget( scene.CreateRootWidget<TriggerProbe>( counts, "OnDestroy", reset )->GetLayoutID() );
+    }
+
+    scene.UpdateLayout( { 400_u, 300_u } );
+    REQUIRE( fired == 1 );
+    REQUIRE( counts.Destroyed == 1 );
+}
+
+TEST_CASE( "Scene: after Reset, focus and nav scopes are the new scene's; key bindings and gesture settings stay", "[Scene]" )
+{
+    ProbeCounts        counts;
+    const WidgetTraits focusable{ .Focus = EFocusPolicy::All };
+    RatUI::UIContext ui;
+    RatUI::Scene       scene{ ui };
+    scene.GetContext().NavMap.BindDefaultDesktop();
+    scene.GetContext().Gestures.LongPressSeconds = 3.0;
+
+    ProbeWidget* old = scene.CreateWidget<ProbeWidget>( scene.CreateRootWidget<PanelWidget>()->GetLayoutID(), counts, focusable );
+    scene.PushNavScope( scene.GetRootWidget() );
+    scene.SetFocus( old->GetLayoutID() );
+
+    scene.Reset();
+    REQUIRE( counts.FocusLost == 1 );
+    REQUIRE( scene.GetFocusedNode() == c_InvalidNodeID );
+
+    PanelWidget* group = scene.CreateWidget<PanelWidget>( scene.CreateRootWidget<PanelWidget>()->GetLayoutID() );
+    group->SetNavGroup( true );
+    ProbeWidget* fresh = scene.CreateWidget<ProbeWidget>( group->GetLayoutID(), counts, focusable );
+    scene.SetFocus( fresh->GetLayoutID() );
+    scene.UpdateLayout( { 400_u, 300_u } );
+
+    REQUIRE( scene.GetFocusedNode() == fresh->GetLayoutID() );
+    REQUIRE( scene.GetCurrentNavScope() == group->GetLayoutID() );
+    REQUIRE( counts.FocusLost == 1 );
+    REQUIRE( scene.GetContext().NavMap.Resolve( EButtonID::KeyEnter ) != ENavAction::None );
+    REQUIRE( scene.GetContext().Gestures.LongPressSeconds == 3.0 );
+}
+
+// ============================================================================
+// Scenes sharing a UIContext
+// ============================================================================
+
+namespace
+{
+    void ClickAt( RatUI::Scene& a_Scene, Vec2<Unit> a_Position )
+    {
+        a_Scene.DispatchInputEvent( { .Device = EDeviceID::Mouse, .Payload = PointerEvent{ .Position = a_Position, .Type = EPointerType::Mouse } } );
+        for ( const bool pressed : { true, false } )
+        {
+            a_Scene.DispatchInputEvent( { .Device  = EDeviceID::Mouse,
+                                          .Payload = ButtonEvent{ .Button = EButtonID::MouseLeft, .Pressed = pressed, .Released = !pressed,
+                                                                  .Pointer = c_MousePointerID, .PointerPosition = a_Position } } );
+        }
+    }
+
+    ButtonWidget* MakeButtonScene( RatUI::Scene& a_Scene, int& a_Clicks )
+    {
+        PanelWidget*  root   = a_Scene.CreateRootWidget<PanelWidget>();
+        ButtonWidget* button = a_Scene.CreateWidget<ButtonWidget>( root->GetLayoutID(), [&a_Clicks]( ButtonBaseWidget& ) { ++a_Clicks; } );
+        button->GetLayout().FixedWidth( 100_u ).FixedHeight( 40_u );
+        a_Scene.UpdateLayout( { 400_u, 300_u } );
+        return button;
+    }
+}
+
+TEST_CASE( "UIContext: scenes sharing one are laid out, hit and focused on their own", "[Scene][UIContext]" )
+{
+    RatUI::UIContext ui;
+    RatUI::Scene     a{ ui };
+    RatUI::Scene     b{ ui };
+    int              clicksA = 0;
+    int              clicksB = 0;
+    ButtonWidget*    buttonA = MakeButtonScene( a, clicksA );
+    ButtonWidget*    buttonB = MakeButtonScene( b, clicksB );
+
+    REQUIRE_FALSE( a.GetRootWidget() == b.GetRootWidget() );
+    REQUIRE_FALSE( buttonA->GetLayoutID() == buttonB->GetLayoutID() );
+    REQUIRE_VEC2( buttonB->GetLayout().Layout.SceneRect.Size, 100.f, 40.f );
+
+    ClickAt( a, { 50_u, 20_u } );
+    REQUIRE( clicksA == 1 );
+    REQUIRE( clicksB == 0 );
+
+    a.SetFocus( buttonA->GetLayoutID() );
+    REQUIRE( a.GetFocusedNode() == buttonA->GetLayoutID() );
+    REQUIRE( b.GetFocusedNode() == c_InvalidNodeID );
+}
+
+TEST_CASE( "UIContext: resetting one scene leaves the others' widgets alone", "[Scene][UIContext]" )
+{
+    RatUI::UIContext ui;
+    ProbeCounts      countsA, countsB;
+    RatUI::Scene     b{ ui };
+    ProbeWidget*     rootB = b.CreateRootWidget<ProbeWidget>( countsB );
+    b.CreateWidget<ProbeWidget>( rootB->GetLayoutID(), countsB );
+    {
+        RatUI::Scene a{ ui };
+        ProbeWidget* rootA = a.CreateRootWidget<ProbeWidget>( countsA );
+        a.CreateWidget<ProbeWidget>( rootA->GetLayoutID(), countsA );
+
+        a.Reset();
+        a.UpdateLayout( { 100_u, 100_u } );
+        REQUIRE( countsA.Destroyed == 2 );
+        REQUIRE( countsB.Destroyed == 0 );
+        REQUIRE( b.GetWidget( b.GetRootWidget() ) == rootB );
+
+        a.CreateRootWidget<ProbeWidget>( countsA );
+    }
+    REQUIRE( countsA.Destroyed == 3 );
+    REQUIRE( countsB.Destroyed == 0 );
+
+    b.UpdateLayout( { 100_u, 100_u } );
+    REQUIRE_VEC2( rootB->GetLayout().Layout.SceneRect.Size, 100.f, 100.f );
+}
+
+TEST_CASE( "UIContext: Reset keeps the navigation bindings", "[Scene][UIContext]" )
+{
+    RatUI::UIContext ui;
+    ui.NavMap.BindDefaultDesktop();
+    RatUI::Scene scene{ ui };
+    int          clicks = 0;
+    MakeButtonScene( scene, clicks );
+
+    scene.Reset();
+    ButtonWidget* button = MakeButtonScene( scene, clicks );
+    REQUIRE( scene.DispatchInputEvent( { .Device  = EDeviceID::Keyboard,
+                                         .Payload = ButtonEvent{ .Button = EButtonID::KeyTab, .Pressed = true } } ) );
+    REQUIRE( scene.GetFocusedNode() == button->GetLayoutID() );
+}
+
+TEST_CASE( "UIContext: layout hands its scratch memory back", "[Scene][UIContext]" )
+{
+    RatUI::UIContext ui;
+    RatUI::Scene     scene{ ui };
+    int              clicks = 0;
+    MakeButtonScene( scene, clicks );
+    REQUIRE( ui.Scratch.Capacity() == 0 ); // Nothing here needs any.
+
+    const Arena::Mark before = ui.Scratch.GetMark();
+    scene.GetLayoutNode( scene.GetRootWidget() )->LayoutType( ELayoutType::Grid );
+    scene.UpdateLayout( { 400_u, 300_u } );
+    REQUIRE( ui.Scratch.Capacity() > 0 );
+    REQUIRE( ui.Scratch.GetMark().Block == before.Block );
+    REQUIRE( ui.Scratch.GetMark().Offset == before.Offset );
+}
+
+TEST_CASE( "Scene: a root can be replaced right after DestroyWidget asks for it to go", "[Scene]" )
+{
+    ProbeCounts      counts;
+    RatUI::UIContext ui;
+    RatUI::Scene     scene{ ui };
+    scene.CreateRootWidget<ProbeWidget>( counts );
+
+    scene.DestroyWidget( scene.GetRootWidget() );
+    PanelWidget* root = scene.CreateRootWidget<PanelWidget>();
+    REQUIRE( counts.Destroyed == 0 );
+
+    scene.UpdateLayout( { 400_u, 300_u } );
+    REQUIRE( counts.Destroyed == 1 );
+    REQUIRE( scene.GetRootWidget() == root->GetLayoutID() );
+    REQUIRE_VEC2( root->GetLayout().Layout.SceneRect.Size, 400.f, 300.f );
+}
+
+TEST_CASE( "Scene: a child's OnDestroy can create a widget under the root being destroyed", "[Scene]" )
+{
+    struct SpawnUnderRoot : IWidget
+    {
+        ProbeCounts* Counts{ nullptr };
+        void OnDestroy() override { GetScene().CreateWidget<ProbeWidget>( GetScene().GetRootWidget(), *Counts ); }
+    };
+
+    ProbeCounts counts;
+    {
+        RatUI::UIContext ui;
+        RatUI::Scene     scene{ ui };
+        scene.CreateWidget<SpawnUnderRoot>( scene.CreateRootWidget<PanelWidget>()->GetLayoutID() )->Counts = &counts;
+
+        SECTION( "by DestroyWidget" )
+        {
+            scene.DestroyWidget( scene.GetRootWidget() );
+            scene.UpdateLayout( { 400_u, 300_u } );
+            REQUIRE( counts.Destroyed == 1 );
+            REQUIRE( scene.GetRootWidget() == c_InvalidNodeID );
+        }
+        SECTION( "by the destructor" ) {}
+    }
+    REQUIRE( counts.Destroyed == 1 );
+}
+
+TEST_CASE( "Scene: a child's OnDestroy can replace the root being destroyed", "[Scene]" )
+{
+    ProbeCounts counts;
+    {
+        RatUI::UIContext ui;
+        RatUI::Scene     scene{ ui };
+        scene.CreateWidget<SpawnOnDestroy>( scene.CreateRootWidget<PanelWidget>()->GetLayoutID() )->Counts = &counts;
+
+        SECTION( "by DestroyWidget" )
+        {
+            scene.DestroyWidget( scene.GetRootWidget() );
+            scene.UpdateLayout( { 400_u, 300_u } );
+            REQUIRE( counts.Destroyed == 0 );
+            REQUIRE( scene.GetWidget<ProbeWidget>( scene.GetRootWidget() ) != nullptr );
+        }
+        SECTION( "by the destructor" ) {}
+    }
+    REQUIRE( counts.Destroyed == 1 );
+}
+
+TEST_CASE( "Scene: what is detached from the tree still goes with the scene", "[Scene]" )
+{
+    const auto CountNodes = []( RatUI::UIContext& a_UI )
+    {
+        int count = 0;
+        a_UI.Nodes.ForEach( [&]( const LayoutNode& ) { ++count; } );
+        return count;
+    };
+
+    ProbeCounts      counts, otherCounts;
+    RatUI::UIContext ui;
+    RatUI::Scene     other{ ui };
+    other.CreateRootWidget<ProbeWidget>( otherCounts );
+    {
+        RatUI::Scene scene{ ui };
+        const NodeID root = scene.CreateRootWidget<PanelWidget>()->GetLayoutID();
+
+        // A widget, and a widget inside a bare node.
+        scene.CreateWidget<ProbeWidget>( root, counts )->GetLayout().DetachFromParent();
+        LayoutNode& row = scene.CreateLayoutNode( root );
+        scene.CreateWidget<ProbeWidget>( row.ID, counts );
+        row.DetachFromParent();
+
+        SECTION( "by Reset" )
+        {
+            scene.Reset();
+            scene.UpdateLayout( { 400_u, 300_u } );
+            REQUIRE( counts.Destroyed == 2 );
+            REQUIRE( CountNodes( ui ) == 1 );
+        }
+        SECTION( "by the destructor" ) {}
+        SECTION( "by the destructor, already queued" ) { scene.DestroyWidget( row.ID ); }
+    }
+    REQUIRE( counts.Destroyed == 2 );
+    REQUIRE( otherCounts.Destroyed == 0 );
+    REQUIRE( CountNodes( ui ) == 1 );
 }

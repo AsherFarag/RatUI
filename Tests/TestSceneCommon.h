@@ -15,12 +15,13 @@
 /** @brief A scene with desktop navigation bound and a vertical root panel. */
 struct NavFixture
 {
-    RatUI::Scene Scene;
+    RatUI::UIContext UI;
+    RatUI::Scene Scene{ UI };
     PanelWidget* Root{ nullptr };
 
     NavFixture()
     {
-        Scene.Input.NavMap.BindDefaultDesktop();
+        Scene.GetContext().NavMap.BindDefaultDesktop();
         Root = Scene.CreateRootWidget<PanelWidget>();
         Root->GetLayout().LayoutType( ELayoutType::Vertical ).Padding( Edges::All( 10_u ) ).Spacing( 10_u );
     }
@@ -72,12 +73,13 @@ struct ProbeCounts
     int GeometryChanges{ 0 };
     int FocusLost{ 0 };
     int Disengaged{ 0 };
+    int Destroyed{ 0 };
 };
 
 struct ProbeWidget : IWidget
 {
     ProbeCounts&                   Counts;
-    Callback<const GeometryEvent&> OnGeometry;
+    Callback<void( const GeometryEvent& )> OnGeometry;
 
     ProbeWidget( ProbeCounts& a_Counts, const WidgetTraits& a_Traits = {} ) : IWidget( a_Traits ), Counts( a_Counts ) {}
 
@@ -90,9 +92,10 @@ struct ProbeWidget : IWidget
     void OnGeometryChanged( const LayoutNode&, const GeometryEvent& a_Event ) override
     {
         ++Counts.GeometryChanges;
-        if ( OnGeometry ) OnGeometry( a_Event );
+        Invoke( OnGeometry, a_Event );
     }
 
     void OnFocusLost( const FocusEvent& ) override { ++Counts.FocusLost; }
     void OnDisengage() override { ++Counts.Disengaged; }
+    void OnDestroy() override { ++Counts.Destroyed; }
 };

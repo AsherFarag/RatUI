@@ -83,7 +83,15 @@ namespace RatUI
         Vec2<Unit> PreviousContentSize{};
     };
 
-    /** @brief How input, navigation and layout treat a widget. Each widget type passes its defaults to IWidget. */
+    /** @brief When a widget gets IWidget::OnUpdate. */
+    enum class EUpdateMode : u8
+    {
+        Never,       ///< Not updated. Costs nothing.
+        WhenVisible, ///< Each Scene::Tick while neither it nor anything it is inside is Hidden or Collapsed. Scrolled out of view still counts as visible.
+        Always,      ///< Each Scene::Tick, hidden or not.
+    };
+
+    /** @brief How input, navigation, layout and updates treat a widget. Each widget type passes its defaults to IWidget. */
     struct WidgetTraits
     {
         EFocusPolicy Focus{ EFocusPolicy::None };
@@ -91,6 +99,7 @@ namespace RatUI
         bool NavGroup{ false };              ///< A navigation stop that Activate enters and Cancel leaves. Arrows reach what is inside only once entered; Tab walks straight in.
         bool Engageable{ false };            ///< Can be engaged (see IWidget::CanEngage).
         bool WidthDependentContent{ false }; ///< OnMeasureContent's height depends on the width given (e.g. wrapped text), so it is measured again at the final width.
+        EUpdateMode Update{ EUpdateMode::Never }; ///< When the widget gets OnUpdate (see IWidget::SetUpdateMode).
     };
 
     /**
@@ -168,6 +177,27 @@ namespace RatUI
          * a scroll container, moves a_Target into its visible part.
          */
         virtual void OnBringIntoView( const LayoutNode& a_Target ) {}
+
+        // - Update
+
+        /**
+         * @brief Whether the scene updates this widget each Tick: its update mode asks for it, or one of its mixins
+         * has something to advance (e.g. a playing animation).
+         */
+        bool WantsUpdate() const { return m_Traits.Update != EUpdateMode::Never || WidgetMixins::WantsUpdate(); }
+
+        /**
+         * @brief Called from Scene::Tick, before layout, in the order widgets began updating; only for a widget whose
+         * update mode asks for it. The scene may be changed here; a widget created here gets its first update on the
+         * next Tick. A widget queued for destruction earlier in the same Tick still gets this update. Layout results are
+         * those of the last UpdateLayout.
+         */
+        virtual void OnUpdate( const UpdateEvent& a_Event ) {}
+
+        EUpdateMode GetUpdateMode() const { return m_Traits.Update; }
+
+        /** @brief Changes when this widget gets OnUpdate, e.g. only while it has something to advance. */
+        void SetUpdateMode( EUpdateMode a_Mode );
 
         void Paint( const PaintEvent& a_Event )
         {
@@ -331,13 +361,30 @@ namespace RatUI
          */
         void PaintChildren( const PaintEvent& a_Event, LayoutNode& a_Node, const Rect<Unit>* a_Visible = nullptr );
 
+    private:
+        /** @brief Lists this widget with the scene's updating widgets. Called when WantsUpdate may have become true. */
+        void StartUpdating();
+
+        /** @brief Updates the mixins, then calls OnUpdate if the update mode asks for it. Called by the scene. */
+        void Update( const UpdateEvent& a_Event );
+
     protected:
         friend Scene;
+        friend WidgetMixinBase; // Mixins ask for updates through RequestUpdates.
 		Scene*       m_Scene{ nullptr };
         NodeID       m_LayoutID{};
         NodeID       m_ContentID{}; ///< Set by a widget that keeps its children in an inner node (see GetContentNodeID).
         WidgetTraits m_Traits{};
         EFocusPolicy m_FocusBeforeGroup{ EFocusPolicy::None }; ///< The policy SetNavGroup( false ) restores.
+        bool         m_InUpdateList{ false };                  ///< Listed in the scene's updating widgets.
     };
+
+    // === Inline Implementations ===
+
+    template<std::derived_from<WidgetMixinBase> Mixin>
+    void WidgetMixinBase::RequestUpdates( Mixin& a_Mixin )
+    {
+        static_cast<IWidget&>( a_Mixin ).StartUpdating();
+    }
 
 } // namespace RatUI

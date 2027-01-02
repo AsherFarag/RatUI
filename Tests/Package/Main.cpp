@@ -6,7 +6,8 @@ using namespace RatUI;
 
 int main()
 {
-    Scene scene;
+    UIContext ui;
+    Scene scene{ ui };
     PanelWidget* root  = scene.CreateRootWidget<PanelWidget>();
     PanelWidget* child = scene.CreateWidget<PanelWidget>( root->GetLayoutID() );
     child->GetLayout().FixedWidth( 100_u ).FixedHeight( 50_u );

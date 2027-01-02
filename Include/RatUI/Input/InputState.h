@@ -70,12 +70,11 @@ namespace RatUI
     };
 
     /**
-     * @brief Represents the current state of input devices and navigation.
+     * @brief A scene's runtime input state: focus, hover, held keys and pointers, nav scopes. Bindings and gesture
+     * settings are shared by every scene and live on the UIContext.
      */
     struct InputState
     {
-        GestureConfig Config{};
-        InputNavMap   NavMap{};
         EInputMode    InputMode{ EInputMode::Pointer };
         EModifier     ModifierState{ EModifier::None };
 

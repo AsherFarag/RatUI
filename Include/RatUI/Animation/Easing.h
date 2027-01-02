@@ -89,7 +89,7 @@ namespace RatUI
     };
 
     /**
-     * @brief f(Time) -> 1 + c4 * 2^(-10 * Time) * sin((Time * 10 - 0.75) * c4) where c4 = (2 * pi) / 3
+     * @brief f(Time) -> 1 + 2^(-10 * Time) * sin((Time * 10 - 0.75) * c4) where c4 = (2 * pi) / 3
      */
     struct EaseOutElastic
     {
@@ -100,8 +100,7 @@ namespace RatUI
 
             if ( a_Time == 0.f ) return 0.f;
             if ( a_Time == 1.f ) return 1.f;
-            return 1.f + c4 * std::pow( 2.f, -10.f * a_Time ) 
-                            * std::sin( ( a_Time * 10.f - 0.75f ) * c4 );
+            return 1.f + std::pow( 2.f, -10.f * a_Time ) * std::sin( ( a_Time * 10.f - 0.75f ) * c4 );
         }
     };
 

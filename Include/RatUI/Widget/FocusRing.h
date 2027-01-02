@@ -31,7 +31,7 @@ namespace RatUI
                 .FillColor       = Colors::Transparent,
                 .BorderColor     = OutlineColor,
                 .BorderThickness = Thickness,
-                .Radius          = Radius.value_or( a_WidgetRadius )
+                .Radius          = ( RatUI::HasValue( Radius ) ? RatUI::Value( Radius ) : a_WidgetRadius )
             } );
         }
     };

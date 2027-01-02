@@ -32,6 +32,29 @@ namespace RatUI
         }
     }
 
+    void IWidget::SetUpdateMode( EUpdateMode a_Mode )
+    {
+        m_Traits.Update = a_Mode;
+        if ( a_Mode != EUpdateMode::Never )
+            StartUpdating();
+    }
+
+    void IWidget::StartUpdating()
+    {
+        // In a constructor there is no scene yet: CreateWidget lists a widget that wants updates once it is built.
+        if ( m_Scene )
+            m_Scene->StartUpdating( *this );
+    }
+
+    void IWidget::Update( const UpdateEvent& a_Event )
+    {
+        WidgetMixins::Update( a_Event, GetLayout() );
+
+        const EUpdateMode mode = m_Traits.Update;
+        if ( mode == EUpdateMode::Always || ( mode == EUpdateMode::WhenVisible && GetLayout().IsVisibleInTree() ) )
+            OnUpdate( a_Event );
+    }
+
     bool IWidget::IsEngaged() const
     {
         return GetScene().IsEngaged( m_LayoutID );
