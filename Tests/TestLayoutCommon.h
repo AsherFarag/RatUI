@@ -16,7 +16,7 @@
  */
 struct LayoutFixture
 {
-    ScratchArena  Scratch;
+    Arena         Scratch;
     LayoutContext Ctx{ Scratch };
 };
 

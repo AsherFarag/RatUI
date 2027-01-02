@@ -76,7 +76,7 @@ TEST_CASE( "InputTextBaseWidget: ApplyTheme runs once per theme change", "[Scene
 {
     FieldFixture  f;
     Shared<Theme> theme = MakeShared<Theme>();
-    f.Scene.DefaultTheme = theme;
+    f.Scene.GetContext().DefaultTheme = theme;
 
     UnderlineField* field = f.Scene.CreateWidget<UnderlineField>( f.Root->GetLayoutID() );
     f.Frame();
@@ -94,7 +94,7 @@ TEST_CASE( "InputTextWidget: the default look reads its theme keys", "[Scene][Te
     Shared<Theme> theme = MakeShared<Theme>();
     theme->SetColor( ThemeKey::Color::TextSelection, Colors::AccentBlue );
     theme->SetMetric( ThemeKey::Metric::ButtonBorderThickness, 0_u );
-    f.Scene.DefaultTheme = theme;
+    f.Scene.GetContext().DefaultTheme = theme;
 
     InputTextWidget* field = f.Scene.CreateWidget<InputTextWidget>( f.Root->GetLayoutID() );
     f.Frame();
@@ -107,7 +107,7 @@ TEST_CASE( "InputTextWidget: a theme without a border thickness keeps the field'
     FieldFixture  f;
     Shared<Theme> theme = MakeShared<Theme>();
     theme->SetFont( ThemeKey::Font::Default, FontHandle{ 1 } );
-    f.Scene.DefaultTheme = theme;
+    f.Scene.GetContext().DefaultTheme = theme;
 
     InputTextWidget* field = f.Scene.CreateWidget<InputTextWidget>( f.Root->GetLayoutID() );
     field->BorderThickness = 0_u;
@@ -152,7 +152,7 @@ TEST_CASE( "InputTextWidget: an OnSubmit target may reset the scene", "[Scene][T
     f.Tap( EButtonID::KeyEnter );
 
     REQUIRE( submits == 1 );
-    REQUIRE( f.Scene.GetWidget( f.Scene.RootWidget ) == nullptr );
+    REQUIRE( f.Scene.GetWidget( f.Scene.GetRootWidget() ) == nullptr );
 }
 
 #if RATUI_BACKEND_FREETYPE
@@ -165,7 +165,7 @@ TEST_CASE( "InputTextBaseWidget: caret and selection rects follow the shaped tex
     FreeType::TextMetrics metrics{ cache };
 
     FieldFixture f;
-    f.Scene.TextMetrics = &metrics;
+    f.Scene.GetContext().TextMetrics = &metrics;
 
     UnderlineField* field = f.Scene.CreateWidget<UnderlineField>( f.Root->GetLayoutID(), MakeUnique<MultiLineTextEditPolicy>() );
     TextLayoutStyle style{};
@@ -198,7 +198,7 @@ TEST_CASE( "InputTextBaseWidget: text wider than the field scrolls to keep the c
     FreeType::TextMetrics metrics{ cache };
 
     FieldFixture f;
-    f.Scene.TextMetrics = &metrics;
+    f.Scene.GetContext().TextMetrics = &metrics;
 
     UnderlineField* field = f.Scene.CreateWidget<UnderlineField>( f.Root->GetLayoutID() );
     field->GetLayout().FixedWidth( 60_u ).FixedHeight( 30_u );

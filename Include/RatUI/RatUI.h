@@ -8,4 +8,5 @@
 #include "Text/Unicode.h"
 #include "Renderer/IRenderer.h"
 #include "Renderer/DrawList.h"
+#include "Widget/UIContext.h"
 #include "Widget/Scene.h"

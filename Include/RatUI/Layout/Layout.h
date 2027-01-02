@@ -451,7 +451,10 @@ namespace RatUI
         /** @brief Marks this node and all its descendants as dirty, indicating that their layout needs to be recalculated. */
         void MarkDescendantDirty();
 
-        /** @brief Detaches this node from its parent, updating the linked list pointers of siblings and parent accordingly. */
+        /**
+         * @brief Detaches this node from its parent, updating the linked list pointers of siblings and parent accordingly.
+         * @note A scene's nodes belong under its root, but it still owns a detached one: it goes with Scene::Reset or the scene.
+         */
         void DetachFromParent();
 
         /** @brief Returns the number of child nodes this node has. */
@@ -506,6 +509,9 @@ namespace RatUI
         void ForEachDescendant( Func&& a_Func ) const;
 
     protected:
+        friend class Scene;
+
+        class Scene* m_Scene{ nullptr };  ///< The scene that made this node, and destroys it.
         LayoutNode* m_Parent{ nullptr };
         LayoutNode* m_FirstChild{ nullptr };
         LayoutNode* m_LastChild{ nullptr };

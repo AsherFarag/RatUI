@@ -51,7 +51,7 @@ public:
     {
         // Every widget shares m_Base, so copying another theme into it restyles the whole scene. The variants are
         // copies of it with a few keys changed, rebuilt on every theme switch.
-        m_Scene.DefaultTheme = m_Base;
+        m_Scene.GetContext().DefaultTheme = m_Base;
 
         UnsafeAreaBackdrop* screen = m_Scene.CreateRootWidget<UnsafeAreaBackdrop>();
         screen->GetLayout()

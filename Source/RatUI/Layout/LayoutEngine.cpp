@@ -253,7 +253,7 @@ namespace
             // accumulate totals for flex-main children, mirrors ArrangeLinear's first
             // pass, so flex-main children are measured against their true share of
             // space rather than the container's full inner size.
-            ScopedMark        flexMark( a_Ctx.Allocator );
+            ArenaMark         flexMark( a_Ctx.Allocator );
             Span<LayoutNode*> flexMainChildren = a_Ctx.Allocator.Allocate<LayoutNode*>( a_Node.ChildCount() );
             u32               flexMainCount = 0;
 
@@ -301,7 +301,7 @@ namespace
         }
         else // Overlay, Grid - no main-axis space-sharing between siblings
         {
-            ScopedMark       gridSizesMark( a_Ctx.Allocator );
+            ArenaMark        gridSizesMark( a_Ctx.Allocator );
             Span<Vec2<Unit>> gridChildSizes = {};
             u32              gridChildCount = 0;
 
@@ -354,7 +354,7 @@ namespace
             {
                 const GridDimensions dims = ResolveGridDimensions( s, gridChildCount );
 
-                ScopedMark trackMark( a_Ctx.Allocator );
+                ArenaMark trackMark( a_Ctx.Allocator );
                 Span<Unit> colWidths = a_Ctx.Allocator.Allocate<Unit>( dims.Columns );
                 Span<Unit> rowHeights = a_Ctx.Allocator.Allocate<Unit>( dims.Rows );
 		    	std::fill( Begin( colWidths ), End( colWidths ), 0_u );
@@ -618,11 +618,11 @@ namespace
     static bool ArrangeGrid( LayoutNode& a_Node, Rect<Unit> a_Inner, LayoutContext& a_Ctx )
     {
         const LayoutStyle& s = a_Node.Style;
-		ScratchArena& alloc = a_Ctx.Allocator;
+		Arena& alloc = a_Ctx.Allocator;
 
         // ---- Collect flow children ----
 
-        ScopedMark        flowMark( alloc );
+        ArenaMark         flowMark( alloc );
         Span<LayoutNode*> flowChildren = alloc.Allocate<LayoutNode*>( a_Node.ChildCount() );
         u32               flowCount = 0;
 
@@ -650,7 +650,7 @@ namespace
 
         // ---- Compute per-child arranged sizes ----
 
-        ScopedMark cellsMark( alloc );
+        ArenaMark cellsMark( alloc );
         Span<Vec2<Unit>> childSizes = alloc.Allocate<Vec2<Unit>>( flowCount );
         Span<Unit>       colWidths  = alloc.Allocate<Unit>( dims.Columns );
         Span<Unit>       rowHeights = alloc.Allocate<Unit>( dims.Rows );
@@ -694,7 +694,7 @@ namespace
 
         // ---- Build cumulative origin arrays ----
 
-        ScopedMark originsMark( alloc );
+        ArenaMark originsMark( alloc );
         Span<Unit> colOrigins = alloc.Allocate<Unit>( dims.Columns );
         Span<Unit> rowOrigins = alloc.Allocate<Unit>( dims.Rows );
         colOrigins[0]         = a_Inner.Origin[0];

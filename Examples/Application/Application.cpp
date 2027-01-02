@@ -149,7 +149,7 @@ bool Application::Run( ExampleFactory a_MakeExample )
     m_Example   = a_MakeExample( *m_TextMetrics );
     // Arrows, Enter/Space and Escape drive keyboard navigation. The Scene offers keys to a focused
     // text field first and only navigates with the ones it leaves unhandled.
-    m_Example->GetScene().Input.NavMap.BindDefaultDesktop();
+    m_Example->GetScene().GetContext().NavMap.BindDefaultDesktop();
     m_LastTicks = SDL_GetTicks64();
 
 #ifdef __EMSCRIPTEN__

@@ -72,7 +72,7 @@ namespace RatUI
      * @brief Scratch memory for short-lived arrays, e.g. during one layout. Allocations are freed together, by rolling
      * back to a Mark or by Reset. It grows when it runs out and keeps what it grew to.
      */
-    class ScratchArena
+    class Arena
     {
     public:
         /** @brief A point to roll back to. */
@@ -82,9 +82,9 @@ namespace RatUI
             u32 Offset{ 0 };
         };
 
-        ScratchArena() = default;
-        ScratchArena( const ScratchArena& ) = delete;
-        ScratchArena& operator=( const ScratchArena& ) = delete;
+        Arena() = default;
+        Arena( const Arena& ) = delete;
+        Arena& operator=( const Arena& ) = delete;
 
         /** @brief An array that stays where it is, whatever is allocated after it, until it is rolled back past or Reset. */
         template<typename T>
@@ -125,20 +125,20 @@ namespace RatUI
         Mark         m_Top{}; // Where the next allocation starts.
     };
 
-    /** @brief Rolls a ScratchArena back to where it was when this was made. */
-    struct ScopedMark
+    /** @brief Rolls an Arena back to where it was when this was made. */
+    struct ArenaMark
     {
-        ScratchArena&      Scratch;
-        ScratchArena::Mark Saved;
+        Arena&      Scratch;
+        Arena::Mark Saved;
 
-        explicit ScopedMark( ScratchArena& a_Scratch )
+        explicit ArenaMark( Arena& a_Scratch )
             : Scratch( a_Scratch ), Saved( a_Scratch.GetMark() )
         {}
 
-        ~ScopedMark() { Scratch.Rollback( Saved ); }
+        ~ArenaMark() { Scratch.Rollback( Saved ); }
 
-        ScopedMark( const ScopedMark& ) = delete;
-        ScopedMark& operator=( const ScopedMark& ) = delete;
+        ArenaMark( const ArenaMark& ) = delete;
+        ArenaMark& operator=( const ArenaMark& ) = delete;
     };
 
 } // namespace RatUI

@@ -392,7 +392,7 @@ namespace RatUI
             if ( m_Shaped || !m_Scene )
                 return;
 
-            ITextMetrics* metrics = GetScene().TextMetrics;
+            ITextMetrics* metrics = GetScene().GetContext().TextMetrics;
             if ( !metrics )
                 return;
 
@@ -424,7 +424,7 @@ namespace RatUI
 
         Optional<ShapedText> Shape( StringView a_Text ) const
         {
-            ITextMetrics* metrics = m_Scene ? m_Scene->TextMetrics : nullptr;
+            ITextMetrics* metrics = m_Scene ? m_Scene->GetContext().TextMetrics : nullptr;
             if ( !metrics )
                 return NullOpt;
 

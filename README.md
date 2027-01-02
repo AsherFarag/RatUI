@@ -70,9 +70,13 @@ FreeType::TextMetrics textMetrics{ fontCache };
 GlyphAtlas            atlas{ renderer, textMetrics };
 DrawList              drawList{ atlas };
 
-Scene scene;
-scene.TextMetrics  = &textMetrics;
-scene.DefaultTheme = Themes::Dark();
+// One context is shared by every scene: a HUD, a menu, a panel per world object.
+UIContext ui;
+ui.TextMetrics  = &textMetrics;
+ui.DefaultTheme = Themes::Dark();
+ui.NavMap.BindDefaultDesktop();
+
+Scene scene{ ui };
 
 // --- Build the UI ---
 PanelWidget* root = scene.CreateRootWidget<PanelWidget>();

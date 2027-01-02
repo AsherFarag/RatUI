@@ -10,6 +10,7 @@ namespace
     /** @brief Lets the tests see which widgets the scene is updating. */
     struct UpdateScene : RatUI::Scene
     {
+        using RatUI::Scene::Scene;
         size UpdatingCount() const { return Size( m_Updating ); }
     };
 
@@ -52,7 +53,8 @@ namespace
 
     struct UpdateFixture
     {
-        UpdateScene  Scene;
+        UIContext    UI;
+        UpdateScene  Scene{ UI };
         PanelWidget* Root{ nullptr };
 
         UpdateFixture()

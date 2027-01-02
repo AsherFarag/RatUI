@@ -40,6 +40,16 @@ namespace RatUI
             return a_Gesture.IsDown && a_Gesture.PressedWidget == c_InvalidNodeID;
         }
 
+        /** @brief Frees a node and everything below it, without telling the widgets (IWidget::OnDestroy). */
+        void FreeTree( NodePool& a_Nodes, LayoutNode& a_Node )
+        {
+            while ( LayoutNode* child = a_Node.FirstChild() )
+                FreeTree( a_Nodes, *child );
+
+            a_Node.DetachFromParent();
+            a_Nodes.Deallocate( a_Node.ID );
+        }
+
         /** @brief Sets a flag, and puts it back to what it was at the end of the scope. */
         class ScopedFlag
         {
@@ -71,27 +81,29 @@ namespace RatUI
 
         const auto NeedsLayout = [&]
         {
-            return IsLayoutPending() || !( a_AvailableSize == m_LaidOutSize ) || !( m_SafeArea == m_LaidOutSafeArea ) || !( RootWidget == m_LaidOutRoot );
+            return IsLayoutPending() || !( a_AvailableSize == m_LaidOutSize ) || !( m_SafeArea == m_LaidOutSafeArea );
         };
 
         // Arrange can ask for another pass (wrapped text changing height), and a geometry handler can change layout,
         // which is then laid out again here. Bounded, as content that never settles would loop forever.
         constexpr u32 c_MaxLayoutPasses = 4;
         u32           passes            = 0;
-        LayoutNode*   rootNode          = m_Layouts.Get( RootWidget );
+        LayoutNode*   rootNode          = m_Context.Nodes.Get( m_Root );
         while ( rootNode && passes < c_MaxLayoutPasses && NeedsLayout() )
         {
             ++m_LayoutCount;
-            m_LayoutScratch.Reset();
             const Rect<Unit>      rootRect{ Vec2<Unit>{ 0_u, 0_u }, a_AvailableSize };
             Array<GeometryChange> changes;
-            LayoutContext         layoutCtx{ m_LayoutScratch, m_SafeArea, &changes };
+            LayoutContext         layoutCtx{ m_Context.Scratch, m_SafeArea, &changes };
 
             bool settled = false;
-            for ( ; passes < c_MaxLayoutPasses && !settled; ++passes )
             {
-                MeasureLayoutNode( *rootNode, a_AvailableSize, layoutCtx );
-                settled = !ArrangeLayoutNode( *rootNode, rootRect, layoutCtx );
+                const ArenaMark scratchMark( m_Context.Scratch );
+                for ( ; passes < c_MaxLayoutPasses && !settled; ++passes )
+                {
+                    MeasureLayoutNode( *rootNode, a_AvailableSize, layoutCtx );
+                    settled = !ArrangeLayoutNode( *rootNode, rootRect, layoutCtx );
+                }
             }
 
             ComposeLayout( *rootNode );
@@ -99,7 +111,6 @@ namespace RatUI
             // Layout that ran out of passes carries on at the next call.
             m_LaidOutSize     = settled ? a_AvailableSize : Vec2<Unit>{ Unit{ -1.f }, Unit{ -1.f } };
             m_LaidOutSafeArea = m_SafeArea;
-            m_LaidOutRoot     = RootWidget;
 
             // Layout is done, so the handlers may change the scene.
             for ( size i = 0; i < Size( changes ); ++i )
@@ -126,7 +137,7 @@ namespace RatUI
                 }
             }
 
-            rootNode = m_Layouts.Get( RootWidget ); // A handler may have reset the scene and built a new one.
+            rootNode = m_Context.Nodes.Get( m_Root ); // A handler may have reset the scene and built a new one.
         }
 
         if ( !rootNode )
@@ -177,7 +188,7 @@ namespace RatUI
     bool Scene::DispatchWheel( const PointerEvent& a_Event, NodeID a_Captured )
     {
         WheelLatch&          latch = Input.Wheel;
-        const GestureConfig& cfg   = Input.Config;
+        const GestureConfig& cfg   = m_Context.Gestures;
 
         // Moving the pointer or pausing ends the gesture, and a widget holding the pointer takes its wheel.
         const bool latched = a_Captured == c_InvalidNodeID && latch.Widget != c_InvalidNodeID && latch.Pointer == a_Event.ID &&
@@ -197,7 +208,7 @@ namespace RatUI
         // Bubbles up, so a scroll container scrolls with the pointer over any of its content.
         // From the topmost node, not just interactable ones, so the wheel works over a scroll container's empty space too.
         const NodeID from = a_Captured != c_InvalidNodeID ? a_Captured : HitTest( a_Event.Position, false );
-        for ( LayoutNode* node = m_Layouts.Get( from ); node; node = node->Parent() )
+        for ( LayoutNode* node = m_Context.Nodes.Get( from ); node; node = node->Parent() )
         {
             if ( !node->Widget )
                 continue;
@@ -239,7 +250,7 @@ namespace RatUI
         m_ClockSeconds += a_DeltaSeconds;
 
         const f64 now = m_ClockSeconds;
-        const GestureConfig& cfg = Input.Config;
+        const GestureConfig& cfg = m_Context.Gestures;
 
         // Long-press detection: scan pointers currently down, not dragging, not already fired.
         for ( auto& [pointerID, gesture] : Input.PointerStates )
@@ -316,7 +327,7 @@ namespace RatUI
         const ScopedFlag inCallbacks{ m_InCallbacks };
         CleanupDestroyedWidgets();
 
-        if ( LayoutNode* rootNode = m_Layouts.Get( RootWidget ) )
+        if ( LayoutNode* rootNode = m_Context.Nodes.Get( m_Root ) )
             if ( rootNode->Widget )
                 rootNode->Widget->Paint( PaintEvent{ a_DrawList } );
     }
@@ -327,13 +338,13 @@ namespace RatUI
 
     IWidget* Scene::GetWidget( NodeID a_ID )
     {
-        LayoutNode* node = m_Layouts.Get( a_ID );
+        LayoutNode* node = m_Context.Nodes.Get( a_ID );
         return ( node && node->Widget ) ? node->Widget.get() : nullptr;
     }
 
     const IWidget* Scene::GetWidget( NodeID a_ID ) const
     {
-        const LayoutNode* node = m_Layouts.Get( a_ID );
+        const LayoutNode* node = m_Context.Nodes.Get( a_ID );
         return ( node && node->Widget ) ? node->Widget.get() : nullptr;
     }
 
@@ -368,6 +379,7 @@ namespace RatUI
 
     void Scene::SetFocus( NodeID a_Node )
     {
+        CheckOwned( a_Node );
         if ( Input.FocusedWidget == a_Node )
             return;
 
@@ -403,6 +415,7 @@ namespace RatUI
 
     void Scene::Engage( NodeID a_Node )
     {
+        CheckOwned( a_Node );
         IWidget* widget = GetWidget( a_Node );
         if ( !widget || !widget->CanEngage() )
             return;
@@ -444,7 +457,7 @@ namespace RatUI
 
     void Scene::SyncNavScopes( NodeID a_Focused )
     {
-        LayoutNode* node = m_Layouts.Get( a_Focused );
+        LayoutNode* node = m_Context.Nodes.Get( a_Focused );
         if ( !node )
             return; // Clearing focus leaves the scopes as they are.
 
@@ -471,7 +484,7 @@ namespace RatUI
 
         // Push the groups between the innermost kept scope (or the root) and the widget.
         // Each one restores to itself on pop, as if it had been entered with Activate.
-        const NodeID innermost = keep > 0 ? Input.NavStack[keep - 1].Scope : RootWidget;
+        const NodeID innermost = keep > 0 ? Input.NavStack[keep - 1].Scope : m_Root;
         bool         below     = false;
         for ( LayoutNode* scope : path )
         {
@@ -490,12 +503,12 @@ namespace RatUI
         // Start in the current nav scope (e.g. the group of a text field that Escape just left),
         // and only fall back to the whole scene if that scope has nothing focusable.
         Array<const LayoutNode*> candidates;
-        if ( const LayoutNode* scope = m_Layouts.Get( GetCurrentNavScope() ) )
+        if ( const LayoutNode* scope = m_Context.Nodes.Get( GetCurrentNavScope() ) )
             CollectNavTargets( *scope, candidates );
 
         if ( Empty( candidates ) )
         {
-            if ( const LayoutNode* root = m_Layouts.Get( RootWidget ) )
+            if ( const LayoutNode* root = m_Context.Nodes.Get( m_Root ) )
                 CollectNavTargets( *root, candidates );
         }
 
@@ -509,13 +522,13 @@ namespace RatUI
 
     NodeID Scene::HitTest( Vec2<Unit> a_Position, bool a_InteractableOnly ) const
     {
-        const LayoutNode* root = m_Layouts.Get( RootWidget );
+        const LayoutNode* root = m_Context.Nodes.Get( m_Root );
         return root ? HitTestNode( *root, a_Position, a_InteractableOnly ) : c_InvalidNodeID;
     }
 
     bool Scene::IsOver( NodeID a_Node, Vec2<Unit> a_Position ) const
     {
-        for ( const LayoutNode* node = m_Layouts.Get( HitTest( a_Position ) ); node; node = node->Parent() )
+        for ( const LayoutNode* node = m_Context.Nodes.Get( HitTest( a_Position ) ); node; node = node->Parent() )
         {
             if ( node->ID == a_Node )
                 return true;
@@ -660,7 +673,7 @@ namespace RatUI
         bool handled = false;
 
         // --- Drag detection & movement ---
-        const GestureConfig& cfg = Input.Config;
+        const GestureConfig& cfg = m_Context.Gestures;
 
         if ( gesture.IsDown && !gesture.IsDragging )
         {
@@ -741,7 +754,7 @@ namespace RatUI
         if ( isKey && a_Event.Pressed )
         {
             // --- The focused widget, then its ancestors ---
-            for ( LayoutNode* node = m_Layouts.Get( Input.FocusedWidget ); node; node = node->Parent() )
+            for ( LayoutNode* node = m_Context.Nodes.Get( Input.FocusedWidget ); node; node = node->Parent() )
             {
                 if ( !node->Widget )
                     continue;
@@ -757,7 +770,7 @@ namespace RatUI
             }
 
             // --- Then navigation ---
-            ENavAction navAction = Input.NavMap.Resolve( a_Event.Button );
+            ENavAction navAction = m_Context.NavMap.Resolve( a_Event.Button );
             if ( navAction == ENavAction::Next && HasAnyFlag( a_Event.Modifiers, EModifier::Shift ) )
                 navAction = ENavAction::Previous;
 
@@ -905,7 +918,7 @@ namespace RatUI
         // An event without a pointer ID is the mouse's, as in ProcessButtonEvent.
         const PointerID pointer = ( RatUI::HasValue( a_Event.Pointer ) ? RatUI::Value( a_Event.Pointer ) : c_MousePointerID );
         PointerGestureState& gesture = Input.PointerStates[pointer];
-        const GestureConfig& cfg = Input.Config;
+        const GestureConfig& cfg = m_Context.Gestures;
         const f64 now = m_ClockSeconds;
 
         if ( a_Event.Pressed )
@@ -992,6 +1005,7 @@ namespace RatUI
 
     void Scene::PushNavScope( NodeID a_ScopeID )
     {
+        CheckOwned( a_ScopeID );
         Input.PushNavScope( a_ScopeID, Input.FocusedWidget, true );
     }
 
@@ -1034,6 +1048,7 @@ namespace RatUI
 
     void Scene::BringIntoView( NodeID a_Node )
     {
+        CheckOwned( a_Node );
         // Until the pending layout has run, the node may not be where (or as large as) it is going to be.
         if ( IsLayoutPending() )
         {
@@ -1041,7 +1056,7 @@ namespace RatUI
             return;
         }
 
-        const LayoutNode* node = m_Layouts.Get( a_Node );
+        const LayoutNode* node = m_Context.Nodes.Get( a_Node );
         if ( !node )
             return;
 
@@ -1055,7 +1070,8 @@ namespace RatUI
 
     void Scene::SetContentOffset( NodeID a_Node, Vec2<Unit> a_Offset )
     {
-        if ( LayoutNode* node = m_Layouts.Get( a_Node ) )
+        CheckOwned( a_Node );
+        if ( LayoutNode* node = m_Context.Nodes.Get( a_Node ) )
             RatUI::SetContentOffset( *node, a_Offset );
     }
 
@@ -1064,7 +1080,7 @@ namespace RatUI
         const auto FocusEnd = [&]( NodeID a_ScopeID, bool a_Last )
         {
             Array<const LayoutNode*> targets;
-            if ( const LayoutNode* scopeNode = m_Layouts.Get( a_ScopeID ) )
+            if ( const LayoutNode* scopeNode = m_Context.Nodes.Get( a_ScopeID ) )
                 CollectNavTargets( *scopeNode, targets );
             if ( Empty( targets ) )
                 return false;
@@ -1116,12 +1132,12 @@ namespace RatUI
             return reply.IsHandled();
         }
 
-        const LayoutNode* focusedNode = m_Layouts.Get( Input.FocusedWidget );
+        const LayoutNode* focusedNode = m_Context.Nodes.Get( Input.FocusedWidget );
 
         // Tab order is layout order through every group, wrapping at either end. Only a scope pushed by hand confines it.
         if ( a_Action == ENavAction::Next || a_Action == ENavAction::Previous )
         {
-            NodeID rootID = RootWidget;
+            NodeID rootID = m_Root;
             for ( size i = Size( Input.NavStack ); i-- > 0; )
             {
                 if ( Input.NavStack[i].Modal )
@@ -1132,7 +1148,7 @@ namespace RatUI
             }
 
             Array<const LayoutNode*> targets;
-            if ( const LayoutNode* rootNode = m_Layouts.Get( rootID ) )
+            if ( const LayoutNode* rootNode = m_Context.Nodes.Get( rootID ) )
                 CollectNavTargets( *rootNode, targets, true, Input.FocusedWidget );
             if ( Empty( targets ) )
                 return false;
@@ -1151,7 +1167,7 @@ namespace RatUI
         }
 
         const NodeID      scopeID   = GetCurrentNavScope();
-        const LayoutNode* scopeNode = m_Layouts.Get( scopeID );
+        const LayoutNode* scopeNode = m_Context.Nodes.Get( scopeID );
         if ( !scopeNode )
             return false;
 
@@ -1203,6 +1219,10 @@ namespace RatUI
 
         const NodeID id = a_Node.ID;
 
+        // Only now, as a child's OnDestroy may use the root. The root's own may create another.
+        if ( m_Root == id )
+            m_Root = c_InvalidNodeID;
+
         // Drop what refers to it. (m_Updating keeps its ID until the next Tick; a stale ID resolves to nothing.)
         if ( IWidget* widget = a_Node.Widget.get() )
         {
@@ -1250,12 +1270,13 @@ namespace RatUI
         if ( Input.Wheel.Widget == id )
             Input.Wheel = {};
 
-        m_Layouts.Deallocate( id );
+        m_Context.Nodes.Deallocate( id );
+        --m_NodeCount;
     }
 
     bool Scene::IsQueuedForDestruction( NodeID a_Node ) const
     {
-        for ( const LayoutNode* node = m_Layouts.Get( a_Node ); node; node = node->Parent() )
+        for ( const LayoutNode* node = m_Context.Nodes.Get( a_Node ); node; node = node->Parent() )
         {
             if ( std::find( Begin( m_ToDestroy ), End( m_ToDestroy ), node->ID ) != End( m_ToDestroy ) )
                 return true;
@@ -1268,7 +1289,7 @@ namespace RatUI
         // Destroying can queue more (e.g. from OnDestroy), so by index, until none are left.
         for ( size i = 0; i < Size( m_ToDestroy ); ++i )
         {
-            if ( LayoutNode* node = m_Layouts.Get( m_ToDestroy[i] ) )
+            if ( LayoutNode* node = m_Context.Nodes.Get( m_ToDestroy[i] ) )
                 DestroyWidgetImmediately( *node );
         }
 
@@ -1282,50 +1303,90 @@ namespace RatUI
         Clear( Input.NavStack );
         m_PendingBringIntoView = c_InvalidNodeID;
 
-        m_Layouts.ForEach( [&]( LayoutNode& a_Node ) { if ( !a_Node.Parent() ) DestroyWidget( a_Node.ID ); } );
-        RootWidget = c_InvalidNodeID;
+        for ( NodeID id : CollectTrees() )
+            DestroyWidget( id );
+        m_Root = c_InvalidNodeID;
     }
 
     Scene::~Scene()
     {
         m_InCallbacks = true;
 
-        // Destroyed like any other widget, so each gets its OnDestroy. In rounds: the roots are listed first, so those
-        // an OnDestroy creates wait for the next round. Bounded, as an OnDestroy that always creates more would never
-        // let it end: what is left then goes without its OnDestroy.
-        constexpr u32 c_MaxRounds = 8;
-        Array<NodeID> roots;
-        for ( u32 round = 0; round < c_MaxRounds; ++round )
-        {
-            Clear( roots );
-            m_Layouts.ForEach( [&]( LayoutNode& a_Node ) { if ( !a_Node.Parent() ) PushBack( roots, a_Node.ID ); } );
-            if ( Empty( roots ) )
-                break;
+        // Queued too, so an OnDestroy may create another root, as when Tick destroys it.
+        DestroyWidget( m_Root );
+        if ( LayoutNode* root = m_Context.Nodes.Get( m_Root ) )
+            DestroyWidgetImmediately( *root );
 
-            for ( NodeID id : roots )
-                if ( LayoutNode* node = m_Layouts.Get( id ) )
+        // Then what was outside the root, or created by an OnDestroy. In rounds, as those can create more. Bounded, as
+        // one that always does would never let it end: what is left then goes without its OnDestroy.
+        constexpr u32 c_MaxRounds = 8;
+        for ( u32 round = 0; round < c_MaxRounds && m_NodeCount > 0; ++round )
+        {
+            for ( NodeID id : CollectTrees() )
+                if ( LayoutNode* node = m_Context.Nodes.Get( id ) )
                     DestroyWidgetImmediately( *node );
         }
 
-        m_Layouts.Clear(); // While the rest of the scene is still there for the widgets' destructors.
+        if ( m_NodeCount > 0 )
+        {
+            for ( NodeID id : CollectTrees() )
+                FreeTree( m_Context.Nodes, *m_Context.Nodes.Get( id ) );
+        }
+
+        --m_Context.m_SceneCount;
     }
 
-    LayoutNode& Scene::CreateLayoutNode( LayoutStyle a_Style, NodeID a_ParentID )
+    LayoutNode& Scene::CreateLayoutNode( NodeID a_ParentID, LayoutStyle a_Style )
     {
         if ( const IWidget* parent = GetWidget( a_ParentID ) )
             a_ParentID = parent->GetContentNodeID();
 
-        // A node made under a parent that is gone would never be drawn or destroyed.
-        LayoutNode* parentNode = m_Layouts.Get( a_ParentID );
-        RATUI_USER_ASSERT( parentNode || a_ParentID == c_InvalidNodeID, "Creating a widget or layout node under a parent that no longer exists." );
+        // A node made under a parent that is gone is never drawn. Without asserts it is kept until Reset or the scene's end.
+        LayoutNode* parentNode = m_Context.Nodes.Get( a_ParentID );
+        RATUI_USER_ASSERT( parentNode, "Creating a widget or layout node under a parent that doesn't exist." );
+        CheckOwned( a_ParentID );
 
-        NodeID nodeID = m_Layouts.Allocate( a_Style );
-        LayoutNode* node = m_Layouts.Get( nodeID );
-        RATUI_ASSERT( node, "Failed to allocate layout node." );
-
+        LayoutNode& node = AllocateLayoutNode( a_Style );
         if ( parentNode )
-            parentNode->PushBackChild( *node );
+            parentNode->PushBackChild( node );
+        return node;
+    }
 
+    LayoutNode& Scene::CreateRootNode()
+    {
+        // A root queued for destruction may be replaced: it goes at the next Tick, UpdateLayout or Render.
+        RATUI_USER_ASSERT( !m_Context.Nodes.IsValid( m_Root ) || std::find( Begin( m_ToDestroy ), End( m_ToDestroy ), m_Root ) != End( m_ToDestroy ),
+                           "A scene has one root widget: Reset() the scene before creating another." );
+
+        LayoutNode& node = AllocateLayoutNode( {} );
+        m_Root           = node.ID;
+        m_LaidOutSize    = { Unit{ -1.f }, Unit{ -1.f } };
+        return node;
+    }
+
+    void Scene::CheckOwned( NodeID a_ID ) const
+    {
+        [[maybe_unused]] const LayoutNode* node = m_Context.Nodes.Get( a_ID );
+        RATUI_USER_ASSERT( !node || node->m_Scene == this, "Passed a node of another scene sharing this UIContext." );
+    }
+
+    Array<NodeID> Scene::CollectTrees()
+    {
+        Array<NodeID> trees;
+        m_Context.Nodes.ForEach( [&]( const LayoutNode& a_Node )
+        {
+            if ( !a_Node.Parent() && a_Node.m_Scene == this )
+                PushBack( trees, a_Node.ID );
+        } );
+        return trees;
+    }
+
+    LayoutNode& Scene::AllocateLayoutNode( LayoutStyle a_Style )
+    {
+        LayoutNode* node = m_Context.Nodes.Get( m_Context.Nodes.Allocate( a_Style ) );
+        RATUI_ASSERT( node, "Failed to allocate layout node." );
+        node->m_Scene = this;
+        ++m_NodeCount;
         return *node;
     }
 

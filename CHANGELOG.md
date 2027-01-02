@@ -9,7 +9,10 @@ releases may contain breaking API changes.
 
 ### Added
 
-- `ScratchArena` and `ScopedMark` (`Core/Memory.h`): scratch memory that grows when it runs out.
+- `UIContext` holds what scenes share: the layout node pool, scratch memory, `TextMetrics`, `DefaultTheme`, `NavMap`
+  and gesture settings. Many scenes on one context cost little more than their widgets, so a scene per world panel or
+  healthbar is cheap.
+- `Arena` and `ArenaMark` (`Core/Memory.h`): scratch memory that grows when it runs out.
 - `Signal<R( Args... )>`: any number of targets, called in connection order through `Connect`, `Emit`, `Disconnect`
   and `DisconnectAll`. Targets may connect, disconnect or destroy the signal from inside an emit.
 - `Connection`, a plain id (trivially copyable and destructible) for `Disconnect( signal, connection )` and
@@ -41,6 +44,11 @@ releases may contain breaking API changes.
 
 ### Changed
 
+- **Breaking:** `Scene` is made with a `UIContext` (`Scene scene{ ui };`), which must outlive it. `Scene::TextMetrics`,
+  `Scene::DefaultTheme` and `InputState::NavMap` moved to it, and `InputState::Config` is now `UIContext::Gestures`.
+- **Breaking:** a scene has one root widget. `Scene::RootWidget` is now `GetRootWidget()`, and `CreateRootWidget` asserts
+  if there is a root already: `Reset` the scene or destroy the root first. `CreateWidget` needs a parent.
+- **Breaking:** `Scene::CreateLayoutNode` takes the parent first, and needs one.
 - **Breaking:** `NineSliceBrush::Texture` is a `TextureView` instead of a `TextureHandle`. Read the handle from
   `Texture.Handle`. `WithTexture( handle )` still draws the whole texture.
 - **Breaking:** `Callback` takes a signature, `Callback<void( int )>` instead of `Callback<int>`.
@@ -55,7 +63,7 @@ releases may contain breaking API changes.
 - **Breaking:** `AnimationClip` is move-only: it used to be copyable. Build a clip from a function instead of copying
   a preset, or in one expression: `AddClip( id, AnimationClip{}.WithDuration( 1.f ).AddTrack( ... ) )`.
 - **Breaking:** layout scratch memory grows on demand. `Scene::SetLayoutScratchSize` and `BumpAllocator` are removed, and
-  `LayoutContext::Allocator` is a `ScratchArena&`.
+  `LayoutContext::Allocator` is an `Arena&`.
 - **Breaking:** `LinearAggregate` and `LayoutResult::CachedLinear` are removed.
 - **Breaking:** animations advance in `Scene::Tick` instead of during paint, so they keep playing while a widget is
   hidden or scrolled out of view. `Scene::Render` no longer takes a delta time and `PaintEvent::DeltaSeconds` is removed.
@@ -64,7 +72,7 @@ releases may contain breaking API changes.
 - Call `Scene::Tick` before `Scene::UpdateLayout`, so what an update or animation changes is laid out the same frame.
 - **Breaking:** `Scene::Reset` destroys the widgets at the start of the next `Tick`, `UpdateLayout` or `Render` instead of
   at once, so it may be called from any widget's callback. Keep what their `OnDestroy` uses until then. It clears focus
-  and nav scopes at once, and keeps `Input.NavMap` and `Input.Config`, which it used to clear. Only the scene's destructor
+  and nav scopes at once, and keeps the key bindings and gesture settings, which it used to clear. Only the scene's destructor
   destroys at once.
 - `Scene::Tick`, `UpdateLayout` and `Render` assert when called from a widget's callback, and do nothing without asserts:
   they destroy widgets, which could be the one running.

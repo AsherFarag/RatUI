@@ -13,7 +13,7 @@ namespace RatUI
 
     struct LayoutContext
     {
-		ScratchArena&  Allocator;
+		Arena&         Allocator;
 		Edges          RemainingSafeArea{}; ///< The safe area (Scene::SetSafeArea) not yet cleared by an ancestor of the node being measured.
 
         /** @brief Receives the nodes with LayoutNode::NotifyGeometry that arrange changed. A node arranged twice is listed twice. */

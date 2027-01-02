@@ -1257,9 +1257,9 @@ TEST_CASE( "A sized child with FlexGrow shares the leftover with the flex childr
 // Scratch memory
 // =============================================================================
 
-TEST_CASE( "ScratchArena grows without moving what it already handed out", "[layout-engine][scratch]" )
+TEST_CASE( "Arena grows without moving what it already handed out", "[layout-engine][scratch]" )
 {
-    ScratchArena scratch;
+    Arena scratch;
     Span<u32>     first = scratch.Allocate<u32>( 100 );
     for ( u32 i = 0; i < 100; ++i )
         first[i] = i;
@@ -1275,24 +1275,24 @@ TEST_CASE( "ScratchArena grows without moving what it already handed out", "[lay
         REQUIRE( first[i] == i );
 }
 
-TEST_CASE( "ScratchArena doubles its capacity as it grows", "[layout-engine][scratch]" )
+TEST_CASE( "Arena doubles its capacity as it grows", "[layout-engine][scratch]" )
 {
     // 4000 bytes at a time: blocks of 4 KiB, 4 KiB, 8 KiB, 16 KiB and 32 KiB hold nine of them.
-    ScratchArena scratch;
+    Arena scratch;
     for ( int i = 0; i < 9; ++i )
         scratch.Allocate<u64>( 500 );
 
     REQUIRE( scratch.Capacity() == 64u * 1024u );
 }
 
-TEST_CASE( "ScratchArena reuses what is rolled back, and Reset keeps what it grew to", "[layout-engine][scratch]" )
+TEST_CASE( "Arena reuses what is rolled back, and Reset keeps what it grew to", "[layout-engine][scratch]" )
 {
-    ScratchArena scratch;
+    Arena scratch;
     scratch.Allocate<u32>( 100 );
 
     u32* reused = nullptr;
     {
-        ScopedMark mark( scratch );
+        ArenaMark mark( scratch );
         reused = scratch.Allocate<u32>( 10 ).data();
         scratch.Allocate<u64>( 10000 ); // Into a second block; the mark goes back to the first.
     }

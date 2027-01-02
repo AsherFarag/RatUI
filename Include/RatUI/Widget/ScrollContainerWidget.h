@@ -143,7 +143,7 @@ namespace RatUI
                 .WidthMode( ESizing::Flex )
                 .HeightMode( ESizing::Flex );
 
-            LayoutNode& content = scene.CreateLayoutNode( {}, GetLayoutID() );
+            LayoutNode& content = scene.CreateLayoutNode( GetLayoutID() );
             m_ContentNodeID        = content.ID;
             content.NotifyGeometry = true;
             content.ClipsContent   = true;

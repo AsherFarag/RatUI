@@ -15,12 +15,13 @@
 /** @brief A scene with desktop navigation bound and a vertical root panel. */
 struct NavFixture
 {
-    RatUI::Scene Scene;
+    RatUI::UIContext UI;
+    RatUI::Scene Scene{ UI };
     PanelWidget* Root{ nullptr };
 
     NavFixture()
     {
-        Scene.Input.NavMap.BindDefaultDesktop();
+        Scene.GetContext().NavMap.BindDefaultDesktop();
         Root = Scene.CreateRootWidget<PanelWidget>();
         Root->GetLayout().LayoutType( ELayoutType::Vertical ).Padding( Edges::All( 10_u ) ).Spacing( 10_u );
     }

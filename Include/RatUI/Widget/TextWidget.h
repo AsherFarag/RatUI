@@ -90,7 +90,7 @@ namespace RatUI
             }
             if ( !m_ResolvedText || Empty( m_ResolvedText->Data ) ) return { 0_u, 0_u };
 
-            ITextMetrics* metrics = GetScene().TextMetrics;
+            ITextMetrics* metrics = GetScene().GetContext().TextMetrics;
             if ( !metrics || !EnsurePrepared( *metrics ) ) return { 0_u, 0_u };
 
             const bool widthChanged = !IsApproxEqual( a_AvailableSize[0].ToFloat(), m_ShapedWidth.ToFloat() );
@@ -116,7 +116,7 @@ namespace RatUI
 
             // Layout only runs when something is dirty, so it is asked for here when the text changed at its source
             // (localisation, a binding), or can be prepared now when it couldn't be while measuring (its font has loaded).
-            ITextMetrics* metrics     = GetScene().TextMetrics;
+            ITextMetrics* metrics     = GetScene().GetContext().TextMetrics;
             const bool    nowPrepared = !m_PreparedText && metrics && m_ResolvedText && !Empty( m_ResolvedText->Data ) && EnsurePrepared( *metrics );
             if ( nowPrepared || IsSourceChanged( ResolveText( m_Text ) ) )
                 GetLayout().MarkDirty();

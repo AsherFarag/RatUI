@@ -3,7 +3,7 @@
 
 namespace RatUI
 {
-    Span<byte> ScratchArena::Allocate( u32 a_Size, u32 a_Alignment )
+    Span<byte> Arena::Allocate( u32 a_Size, u32 a_Alignment )
     {
         RATUI_ASSERT( a_Alignment > 0 && ( a_Alignment & ( a_Alignment - 1 ) ) == 0, "Alignment must be a power of two." );
         RATUI_ASSERT( a_Size <= Limits<u32>::max() - a_Alignment, "Allocation too large." );
@@ -32,7 +32,7 @@ namespace RatUI
         }
     }
 
-    void ScratchArena::Reset()
+    void Arena::Reset()
     {
         m_Top = {};
         if ( Size( m_Blocks ) <= 1 )
@@ -44,7 +44,7 @@ namespace RatUI
         m_Blocks[0] = Block{ Unique<byte[]>( new byte[capacity] ), capacity };
     }
 
-    u32 ScratchArena::Capacity() const
+    u32 Arena::Capacity() const
     {
         size capacity = 0;
         for ( const Block& block : m_Blocks )

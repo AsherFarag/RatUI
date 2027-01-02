@@ -19,7 +19,7 @@ namespace Fonts
 class Example
 {
 public:
-    explicit Example( ITextMetrics& a_TextMetrics ) { m_Scene.TextMetrics = &a_TextMetrics; }
+    explicit Example( ITextMetrics& a_TextMetrics ) { m_UI.TextMetrics = &a_TextMetrics; }
     virtual ~Example() = default;
 
     /** @brief Called once per frame, before layout. */
@@ -28,5 +28,6 @@ public:
     Scene& GetScene() { return m_Scene; }
 
 protected:
-    Scene m_Scene;
+    UIContext m_UI;
+    Scene     m_Scene{ m_UI };
 };

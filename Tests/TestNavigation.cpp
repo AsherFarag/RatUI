@@ -143,7 +143,8 @@ TEST_CASE( "InputNavMap: the default gamepad bindings move with the D-pad", "[Na
 
 TEST_CASE( "Scene: a key the focused widget leaves unhandled bubbles to its ancestors", "[Scene][Navigation]" )
 {
-    RatUI::Scene scene;
+    RatUI::UIContext ui;
+    RatUI::Scene scene{ ui };
     KeyCatcherPanel* root = scene.CreateRootWidget<KeyCatcherPanel>();
     ButtonWidget* button = scene.CreateWidget<ButtonWidget>( root->GetLayoutID() );
     button->GetLayout().FixedWidth( 100_u ).FixedHeight( 30_u );
@@ -260,8 +261,9 @@ TEST_CASE( "Navigation: a scope that wraps goes round to its other end", "[Navig
 
 TEST_CASE( "Scene: a scope pushed by hand decides what happens at its edges", "[Scene][Navigation]" )
 {
-    RatUI::Scene scene;
-    scene.Input.NavMap.BindDefaultDesktop();
+    RatUI::UIContext ui;
+    RatUI::Scene scene{ ui };
+    scene.GetContext().NavMap.BindDefaultDesktop();
     PanelWidget* root = scene.CreateRootWidget<PanelWidget>();
     root->GetLayout().LayoutType( ELayoutType::Vertical );
 
@@ -295,7 +297,7 @@ TEST_CASE( "Navigation: every activation key clicks a button exactly once", "[Na
     NavFixture    f;
     int           clicks = 0;
     ButtonWidget* button = f.AddButton( f.Root->GetLayoutID(), &clicks );
-    f.Scene.Input.NavMap.BindDefaultGamepad();
+    f.Scene.GetContext().NavMap.BindDefaultGamepad();
     f.Layout();
     f.Scene.SetFocus( button->GetLayoutID() );
 
@@ -321,7 +323,7 @@ TEST_CASE( "Navigation: a key that isn't bound to Activate doesn't click", "[Nav
     NavFixture    f;
     int           clicks = 0;
     ButtonWidget* button = f.AddButton( f.Root->GetLayoutID(), &clicks );
-    Erase( f.Scene.Input.NavMap.ButtonMap, EButtonID::KeyEnter );
+    Erase( f.Scene.GetContext().NavMap.ButtonMap, EButtonID::KeyEnter );
     f.Layout();
     f.Scene.SetFocus( button->GetLayoutID() );
 
@@ -664,7 +666,7 @@ TEST_CASE( "Navigation: Shift+Tab while editing stops editing and moves back", "
 TEST_CASE( "InputTextWidget: the gamepad starts and stops editing", "[Scene][Navigation][Text]" )
 {
     TextFieldNavFixture fixture;
-    fixture.Scene.Input.NavMap.BindDefaultGamepad();
+    fixture.Scene.GetContext().NavMap.BindDefaultGamepad();
     fixture.Scene.SetFocus( fixture.Field->GetLayoutID() );
 
     fixture.Tap( EButtonID::GamepadA );
@@ -678,7 +680,7 @@ TEST_CASE( "InputTextWidget: the gamepad starts and stops editing", "[Scene][Nav
 TEST_CASE( "SliderWidget: the D-pad moves an engaged slider", "[Scene][Navigation]" )
 {
     NavFixture f;
-    f.Scene.Input.NavMap.BindDefaultGamepad();
+    f.Scene.GetContext().NavMap.BindDefaultGamepad();
     SliderWidget* slider = f.Scene.CreateWidget<SliderWidget>( f.Root->GetLayoutID(), 0.f, 1.f, 0.5f );
     slider->GetLayout().FixedWidth( 100_u ).FixedHeight( 16_u );
     f.Layout();
